@@ -20,7 +20,7 @@ import { HermesCard } from "@/components/HermesCard";
 import { FechamentoFatura } from "@/components/FechamentoFatura";
 import { mensagemAutomatica } from "@/lib/mensagemAutomatica";
 import { AI_FIELDS } from "@/lib/propertyFields";
-import { ICAL_CHANNELS, type IcalChannel } from "@/lib/icalChannels";
+import { ICAL_CHANNELS, channelOf, type IcalChannel } from "@/lib/icalChannels";
 import { cn, getAppBaseUrl } from "@/lib/utils";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -92,6 +92,8 @@ const SUPPLIES_SUGERIDOS = [
 interface IcalSource {
   id: string;
   provider: string;
+  /** Apelido do anúncio. Distingue dois anúncios do mesmo canal. */
+  label: string | null;
   url: string;
   last_success_at: string | null;
   consecutive_fails: number;
@@ -175,8 +177,8 @@ export default function Imovel() {
   const [linking, setLinking] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
-  // Calendário — uma fonte por canal. O banco já tratava assim desde a 0004
-  // (UNIQUE property_id, provider); era a tela que só enxergava uma.
+  // Calendário — uma fonte POR ANÚNCIO. Desde a 0038 o banco aceita vários
+  // por canal (UNIQUE property_id, url) e cada um tem apelido próprio.
   const [icals, setIcals] = useState<IcalSource[]>([]);
   const [icalUrl, setIcalUrl] = useState<Record<string, string>>({});
   // Token do calendário de saída. Só existe em memória, e só depois de o dono
@@ -184,6 +186,10 @@ export default function Imovel() {
   const [feedToken, setFeedToken] = useState<string | null>(null);
   const [feedBusy, setFeedBusy] = useState(false);
   const [checkingIcal, setCheckingIcal] = useState<string | null>(null);
+  // Formulário "adicionar anúncio": o dono pode ter quantos anúncios quiser do
+  // mesmo imóvel, em qualquer canal. Cada um é uma fonte própria.
+  const [novoCanal, setNovoCanal] = useState<IcalChannel["provider"]>("airbnb");
+  const [novoApelido, setNovoApelido] = useState("");
 
   const [copied, setCopied] = useState(false);
 
@@ -212,9 +218,10 @@ export default function Imovel() {
           .eq("status", "pending"),
         supabase
           .from("property_ical_sources")
-          .select("id, provider, url, last_success_at, consecutive_fails, events_last_sync")
+          .select("id, provider, label, url, last_success_at, consecutive_fails, events_last_sync")
           .eq("property_id", id)
-          .eq("active", true),
+          .eq("active", true)
+          .order("created_at", { ascending: true }),
         supabase.from("porter_status").select("active").eq("property_id", id).maybeSingle(),
         supabase
           .from("cleaner_agreements")
@@ -302,31 +309,72 @@ export default function Imovel() {
     }
   };
 
-  const saveIcal = async (provider: IcalChannel["provider"]) => {
-    const url = (icalUrl[provider] ?? "").trim();
+  const recarregarIcals = async () => {
+    const { data } = await supabase
+      .from("property_ical_sources")
+      .select("id, provider, label, url, last_success_at, consecutive_fails, events_last_sync")
+      .eq("property_id", form!.id)
+      .eq("active", true)
+      .order("created_at", { ascending: true });
+    setIcals((data ?? []) as IcalSource[]);
+  };
+
+  // `chave` identifica o campo de texto e o estado de "validando": o id da fonte
+  // quando é um link já salvo (trocar), ou "novo" quando é um anúncio a criar.
+  const saveIcal = async (
+    chave: string,
+    provider: IcalChannel["provider"],
+    label?: string,
+  ) => {
+    const url = (icalUrl[chave] ?? "").trim();
     if (!/^https?:\/\//i.test(url)) return toast.error("Cole o link do calendário (começa com http)");
 
-    setCheckingIcal(provider);
+    setCheckingIcal(chave);
     try {
-      const res = await api.ical.validate({ url, property_id: form!.id, save: true, provider });
+      const res = await api.ical.validate({
+        url,
+        property_id: form!.id,
+        save: true,
+        provider,
+        label: label?.trim() || undefined,
+      });
       if (!res.ok) return toast.error(res.message);
 
       toast.success(
         res.events ? `${res.events} reserva(s) encontradas. Calendário conectado.` : res.message,
       );
-      setIcalUrl((u) => ({ ...u, [provider]: "" }));
-
-      const { data } = await supabase
-        .from("property_ical_sources")
-        .select("id, provider, url, last_success_at, consecutive_fails, events_last_sync")
-        .eq("property_id", form!.id)
-        .eq("active", true);
-      setIcals((data ?? []) as IcalSource[]);
+      setIcalUrl((u) => ({ ...u, [chave]: "" }));
+      if (chave === "novo") setNovoApelido("");
+      await recarregarIcals();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não consegui ler esse link");
     } finally {
       setCheckingIcal(null);
     }
+  };
+
+  // Desligar não apaga: as reservas e limpezas que esse anúncio já trouxe
+  // continuam. Só para de ler o link — o mesmo gesto de arquivar um imóvel.
+  const desligarIcal = async (sourceId: string) => {
+    setCheckingIcal(sourceId);
+    try {
+      const { error } = await supabase
+        .from("property_ical_sources")
+        .update({ active: false })
+        .eq("id", sourceId);
+      if (error) throw new Error(error.message);
+      toast.success("Anúncio desligado. As reservas que ele já trouxe continuam.");
+      await recarregarIcals();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não consegui desligar");
+    } finally {
+      setCheckingIcal(null);
+    }
+  };
+
+  const nomeDoAnuncio = (s: IcalSource, i: number) => {
+    const canal = channelOf(s.provider)?.label ?? "Outro canal";
+    return s.label?.trim() ? `${s.label.trim()} · ${canal}` : `Anúncio ${i + 1} · ${canal}`;
   };
 
   const archive = async () => {
@@ -786,58 +834,65 @@ export default function Imovel() {
               </p>
             )}
 
-            {ICAL_CHANNELS.map((channel) => {
-              const source = icals.find((s) => s.provider === channel.provider);
-              const busy = checkingIcal === channel.provider;
+            {icals.map((source, i) => {
+              const channel = channelOf(source.provider);
+              const busy = checkingIcal === source.id;
 
               return (
                 <div
-                  key={channel.provider}
+                  key={source.id}
                   className="space-y-3 rounded-xl border border-border bg-surface p-4"
                 >
-                  <div className="flex items-center gap-2">
-                    <span className={cn("h-2.5 w-2.5 rounded-full", channel.swatch)} aria-hidden />
-                    <h3 className="text-sm font-semibold">{channel.label}</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn("h-2.5 w-2.5 rounded-full", channel?.swatch ?? "bg-muted-foreground")}
+                        aria-hidden
+                      />
+                      <h3 className="text-sm font-semibold">{nomeDoAnuncio(source, i)}</h3>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => desligarIcal(source.id)}
+                      disabled={busy}
+                    >
+                      Desligar
+                    </Button>
                   </div>
 
-                  {source && (
-                    <div
-                      className={cn(
-                        "rounded-lg p-2.5 text-xs leading-relaxed",
-                        source.consecutive_fails > 0
-                          ? "bg-destructive/10 text-destructive"
-                          : "bg-success/10 text-success",
-                      )}
-                    >
-                      {source.consecutive_fails > 0 ? (
-                        <>
-                          Falhando há {source.consecutive_fails} tentativa(s). Reserva nova não está
-                          virando limpeza. Normalmente o link foi regerado na plataforma — gere
-                          outro e cole abaixo.
-                        </>
-                      ) : (
-                        <>
-                          Conectado
-                          {source.events_last_sync !== null &&
-                            ` · ${source.events_last_sync} reserva(s) na última leitura`}
-                        </>
-                      )}
-                    </div>
-                  )}
+                  <div
+                    className={cn(
+                      "rounded-lg p-2.5 text-xs leading-relaxed",
+                      source.consecutive_fails > 0
+                        ? "bg-destructive/10 text-destructive"
+                        : "bg-success/10 text-success",
+                    )}
+                  >
+                    {source.consecutive_fails > 0 ? (
+                      <>
+                        Falhando há {source.consecutive_fails} tentativa(s). Reserva nova não está
+                        virando limpeza. Normalmente o link foi regerado na plataforma — gere
+                        outro e cole abaixo.
+                      </>
+                    ) : (
+                      <>
+                        Conectado
+                        {source.events_last_sync !== null &&
+                          ` · ${source.events_last_sync} reserva(s) na última leitura`}
+                      </>
+                    )}
+                  </div>
 
                   <div className="space-y-1.5">
-                    <Label>{source ? "Trocar o link" : "Link do calendário (iCal)"}</Label>
+                    <Label>Trocar o link</Label>
                     <Input
-                      value={icalUrl[channel.provider] ?? ""}
-                      onChange={(e) =>
-                        setIcalUrl((u) => ({ ...u, [channel.provider]: e.target.value }))
-                      }
-                      placeholder={channel.placeholder}
+                      value={icalUrl[source.id] ?? ""}
+                      onChange={(e) => setIcalUrl((u) => ({ ...u, [source.id]: e.target.value }))}
+                      placeholder={channel?.placeholder ?? "https://..."}
                       inputMode="url"
                     />
-                    <p className="text-xs text-muted-foreground">
-                      No {channel.label}: {channel.hint}
-                    </p>
                   </div>
 
                   <Button
@@ -845,7 +900,9 @@ export default function Imovel() {
                     variant="outline"
                     size="sm"
                     className="w-full"
-                    onClick={() => saveIcal(channel.provider)}
+                    onClick={() =>
+                      saveIcal(source.id, source.provider as IcalChannel["provider"], source.label ?? undefined)
+                    }
                     disabled={busy}
                   >
                     {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -855,9 +912,67 @@ export default function Imovel() {
               );
             })}
 
+            {/* Adicionar anúncio: o mesmo imóvel pode ter 2, 3, 4… anúncios. Todos
+                alimentam a MESMA agenda, portaria e limpeza — o que muda é só de
+                onde vem cada calendário. */}
+            <div className="space-y-3 rounded-xl border border-dashed border-border p-4">
+              <h3 className="text-sm font-semibold">
+                {icals.length === 0 ? "Conectar o primeiro anúncio" : "Adicionar outro anúncio"}
+              </h3>
+
+              <div className="flex gap-2">
+                {ICAL_CHANNELS.map((c) => (
+                  <Button
+                    key={c.provider}
+                    type="button"
+                    size="sm"
+                    variant={novoCanal === c.provider ? "default" : "outline"}
+                    onClick={() => setNovoCanal(c.provider)}
+                  >
+                    {c.label}
+                  </Button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Apelido do anúncio (opcional)</Label>
+                <Input
+                  value={novoApelido}
+                  onChange={(e) => setNovoApelido(e.target.value)}
+                  placeholder="Ex.: Casal, Família, Principal"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Link do calendário (iCal)</Label>
+                <Input
+                  value={icalUrl["novo"] ?? ""}
+                  onChange={(e) => setIcalUrl((u) => ({ ...u, novo: e.target.value }))}
+                  placeholder={channelOf(novoCanal)?.placeholder}
+                  inputMode="url"
+                />
+                <p className="text-xs text-muted-foreground">
+                  No {channelOf(novoCanal)?.label}: {channelOf(novoCanal)?.hint}
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => saveIcal("novo", novoCanal, novoApelido)}
+                disabled={checkingIcal === "novo"}
+              >
+                {checkingIcal === "novo" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Validar e adicionar
+              </Button>
+            </div>
+
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Dá para conectar os dois ao mesmo tempo. Cada canal sincroniza sozinho a cada 15
-              minutos, e no calendário as reservas aparecem com a cor do canal de origem.
+              Quantos anúncios quiser, no Airbnb ou na Booking. Todos viram um imóvel só aqui:
+              mesma agenda, mesma portaria, mesma limpeza. Cada calendário sincroniza sozinho a
+              cada 15 minutos.
             </p>
           </section>
 
@@ -898,19 +1013,29 @@ export default function Imovel() {
               </Button>
             ) : (
               <div className="space-y-3">
-                {ICAL_CHANNELS.map((channel) => {
-                  const link = icalFeedUrl(feedToken, channel.provider);
+                {icals.length === 0 && (
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Conecte primeiro o calendário de cada anúncio, acima. O link de saída de um
+                    anúncio precisa saber qual é ele para não devolver as reservas dele mesmo.
+                  </p>
+                )}
+                {icals.map((source, i) => {
+                  const link = icalFeedUrl(feedToken, source.id);
+                  const nome = nomeDoAnuncio(source, i);
                   return (
                     <div
-                      key={channel.provider}
+                      key={source.id}
                       className="space-y-2 rounded-xl border border-border bg-surface p-3"
                     >
                       <div className="flex items-center gap-2">
                         <span
-                          className={cn("h-2.5 w-2.5 rounded-full", channel.swatch)}
+                          className={cn(
+                            "h-2.5 w-2.5 rounded-full",
+                            channelOf(source.provider)?.swatch ?? "bg-muted-foreground",
+                          )}
                           aria-hidden
                         />
-                        <h3 className="text-sm font-semibold">Cole no {channel.label}</h3>
+                        <h3 className="text-sm font-semibold">Cole em: {nome}</h3>
                       </div>
                       <p className="break-all rounded-lg bg-surface p-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
                         {link}
@@ -922,7 +1047,7 @@ export default function Imovel() {
                         className="w-full"
                         onClick={() => {
                           navigator.clipboard.writeText(link);
-                          toast.success(`Link do ${channel.label} copiado`);
+                          toast.success(`Link de ${nome} copiado`);
                         }}
                       >
                         Copiar
@@ -932,15 +1057,15 @@ export default function Imovel() {
                 })}
 
                 <p className="rounded-xl bg-warning/10 p-3 text-xs leading-relaxed text-warning">
-                  Guarde os dois links agora — eles não aparecem de novo. Gerar outra vez cria links
+                  Guarde os links agora — eles não aparecem de novo. Gerar outra vez cria links
                   novos e <strong>derruba estes</strong>: dentro do canal isso vira um calendário que
                   parou de bloquear, sem aviso.
                 </p>
 
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Cada link é o do canal onde ele vai ser colado, e leva só as reservas dos{" "}
-                  <strong>outros</strong> canais — nome de hóspede não vai junto. No Airbnb:
-                  Calendário → Disponibilidade → Conectar a outro site → Importar calendário.
+                  Cada link é de um anúncio e leva as reservas de todos os <strong>outros</strong>,
+                  sem nome de hóspede. Cole cada um no calendário do anúncio indicado. No
+                  Airbnb: Calendário → Disponibilidade → Conectar a outro site → Importar calendário.
                 </p>
               </div>
             )}

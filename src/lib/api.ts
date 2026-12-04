@@ -38,8 +38,9 @@ const FUNCTIONS = `${url}/functions/v1`;
  * importado pode sobreviver ao cancelamento da reserva que o originou,
  * travando uma data que voltou a estar livre.
  */
-export const icalFeedUrl = (token: string, para: "airbnb" | "booking") =>
-  `${FUNCTIONS}/ical-feed?t=${encodeURIComponent(token)}&para=${para}`;
+export const icalFeedUrl = (token: string, exceto?: string) =>
+  `${FUNCTIONS}/ical-feed?t=${encodeURIComponent(token)}` +
+  (exceto ? `&exceto=${encodeURIComponent(exceto)}` : "");
 
 /** Erro vindo do backend, já com o código estável para o frontend testar. */
 export class ApiError extends Error {
@@ -349,6 +350,7 @@ export const api = {
       property_id?: string;
       save?: boolean;
       provider?: "airbnb" | "booking" | "vrbo" | "other";
+      label?: string;
     }) =>
       request<{
         ok: boolean;

@@ -79,14 +79,18 @@ function dobrar(linha: string): string {
 const escapar = (v: string) =>
   v.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
 
-function montarIcs(nome: string, rows: Row[]): string {
+function montarIcs(_nome: string, rows: Row[]): string {
   const linhas: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//HospedePay//Calendario de saida//PT",
+    "PRODID:-//Calendario//PT",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    dobrar(`X-WR-CALNAME:${escapar(nome)} — HospedePay`),
+    // Título neutro de propósito. Este .ics é colado DENTRO do Airbnb/Booking de
+    // outro anúncio do mesmo imóvel: com o nome do imóvel (ou da marca) aqui, o
+    // canal passa a mostrar ao dono exatamente de onde vem o bloqueio. O nome
+    // real do imóvel nunca sai do HospedePay.
+    "X-WR-CALNAME:Calendário",
   ];
 
   for (const r of rows) {
@@ -95,7 +99,7 @@ function montarIcs(nome: string, rows: Row[]): string {
       // O UID precisa ser estável entre leituras: é por ele que o canal
       // reconhece "o mesmo bloqueio de antes" em vez de criar um duplicado a
       // cada importação.
-      `UID:${r.reservation_id}@hospedepay.org`,
+      `UID:${r.reservation_id}@calendario`,
       `DTSTAMP:${carimbo(r.updated_at)}`,
       // DTEND é exclusivo no iCalendar: a data de check-out fica LIVRE, que é o
       // comportamento certo — quem sai às 11h libera a noite para quem entra
