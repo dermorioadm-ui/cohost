@@ -43,3 +43,45 @@ export const ICAL_CHANNELS: IcalChannel[] = [
 
 export const channelOf = (provider: string): IcalChannel | undefined =>
   ICAL_CHANNELS.find((c) => c.provider === provider);
+
+/**
+ * ANÚNCIO = conjunto das fontes de uma mesma publicação.
+ *
+ * "Anúncio 1" pode ter um calendário no Airbnb e outro na Booking; "Anúncio 2"
+ * outro par. O nome do grupo vive em `label`. Fonte antiga, sem label, é o
+ * "Anúncio 1". Numerar pela posição na lista (como a primeira versão fazia)
+ * chamaria a Booking do Anúncio 1 de "Anúncio 2".
+ */
+export interface FonteDeCalendario {
+  id: string;
+  provider: string;
+  label: string | null;
+}
+
+export const grupoDe = (s: Pick<FonteDeCalendario, "label">): string =>
+  s.label?.trim() || "Anúncio 1";
+
+const ordemDoCanal = (p: string) => {
+  const i = ICAL_CHANNELS.findIndex((c) => c.provider === p);
+  return i === -1 ? ICAL_CHANNELS.length : i;
+};
+
+/** Anúncios na ordem em que aparecem pela primeira vez. */
+export const gruposDe = (fontes: Pick<FonteDeCalendario, "label">[]): string[] => {
+  const vistos: string[] = [];
+  for (const s of fontes) if (!vistos.includes(grupoDe(s))) vistos.push(grupoDe(s));
+  return vistos;
+};
+
+/** Agrupa por anúncio e, dentro dele, Airbnb antes de Booking. */
+export const ordenarFontes = <T extends FonteDeCalendario>(fontes: T[]): T[] => {
+  const grupos = gruposDe(fontes);
+  return [...fontes].sort(
+    (a, b) =>
+      grupos.indexOf(grupoDe(a)) - grupos.indexOf(grupoDe(b)) ||
+      ordemDoCanal(a.provider) - ordemDoCanal(b.provider),
+  );
+};
+
+export const nomeDaFonte = (s: FonteDeCalendario): string =>
+  `${grupoDe(s)} · ${channelOf(s.provider)?.label ?? "Outro canal"}`;
