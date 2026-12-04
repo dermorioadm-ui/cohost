@@ -85,3 +85,21 @@ export const ordenarFontes = <T extends FonteDeCalendario>(fontes: T[]): T[] => 
 
 export const nomeDaFonte = (s: FonteDeCalendario): string =>
   `${grupoDe(s)} · ${channelOf(s.provider)?.label ?? "Outro canal"}`;
+
+/**
+ * Em qual anúncio entra um calendário novo, sem o dono precisar dizer.
+ *
+ * É o primeiro anúncio que ainda NÃO tem aquele canal; se todos já têm, abre o
+ * próximo número. Airbnb novo, com o Anúncio 1 já no Airbnb, vira "Anúncio 2".
+ * Booking novo, com o Anúncio 1 só no Airbnb, vira "Anúncio 1 · Booking".
+ */
+export const anuncioParaNovo = (
+  fontes: Pick<FonteDeCalendario, "label" | "provider">[],
+  provider: string,
+): string => {
+  const grupos = gruposDe(fontes);
+  const livre = grupos.find(
+    (g) => !fontes.some((s) => grupoDe(s) === g && s.provider === provider),
+  );
+  return livre ?? `Anúncio ${grupos.length + 1}`;
+};

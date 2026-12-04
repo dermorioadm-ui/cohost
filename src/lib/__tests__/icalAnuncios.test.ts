@@ -34,3 +34,23 @@ describe("anúncios do imóvel", () => {
     ]);
   });
 });
+
+import { anuncioParaNovo } from "@/lib/icalChannels";
+
+describe("anúncio do calendário novo (automático)", () => {
+  it("primeiro calendário vira Anúncio 1", () => {
+    expect(anuncioParaNovo([], "airbnb")).toBe("Anúncio 1");
+  });
+  it("Airbnb novo, com o Anúncio 1 já no Airbnb, vira Anúncio 2", () => {
+    expect(anuncioParaNovo([f("1", "airbnb", null)], "airbnb")).toBe("Anúncio 2");
+  });
+  it("Booking novo, com o Anúncio 1 só no Airbnb, completa o Anúncio 1", () => {
+    expect(anuncioParaNovo([f("1", "airbnb", null)], "booking")).toBe("Anúncio 1");
+  });
+  it("com 1 e 2 no Airbnb, o Booking entra no 1; o segundo Booking, no 2; o terceiro Airbnb, no 3", () => {
+    const a = [f("1", "airbnb", "Anúncio 1"), f("2", "airbnb", "Anúncio 2")];
+    expect(anuncioParaNovo(a, "booking")).toBe("Anúncio 1");
+    expect(anuncioParaNovo([...a, f("3", "booking", "Anúncio 1")], "booking")).toBe("Anúncio 2");
+    expect(anuncioParaNovo(a, "airbnb")).toBe("Anúncio 3");
+  });
+});

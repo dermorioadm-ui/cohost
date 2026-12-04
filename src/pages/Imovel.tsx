@@ -24,6 +24,7 @@ import {
   ICAL_CHANNELS,
   channelOf,
   grupoDe,
+  anuncioParaNovo,
   gruposDe,
   nomeDaFonte,
   ordenarFontes,
@@ -197,8 +198,6 @@ export default function Imovel() {
   // Formulário "adicionar anúncio": o dono pode ter quantos anúncios quiser do
   // mesmo imóvel, em qualquer canal. Cada um é uma fonte própria.
   const [novoCanal, setNovoCanal] = useState<IcalChannel["provider"]>("airbnb");
-  const [novoApelido, setNovoApelido] = useState("");
-  const [destino, setDestino] = useState("__novo__");
 
   const [copied, setCopied] = useState(false);
 
@@ -353,10 +352,6 @@ export default function Imovel() {
         res.events ? `${res.events} reserva(s) encontradas. Calendário conectado.` : res.message,
       );
       setIcalUrl((u) => ({ ...u, [chave]: "" }));
-      if (chave === "novo") {
-        setNovoApelido("");
-        setDestino(label?.trim() || "__novo__");
-      }
       await recarregarIcals();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não consegui ler esse link");
@@ -389,14 +384,9 @@ export default function Imovel() {
   const fontes = useMemo(() => ordenarFontes(icals), [icals]);
   const nomeDoAnuncio = nomeDaFonte;
 
-  // Destino do formulário "adicionar": um anúncio que já existe ou um novo.
-  const NOVO = "__novo__";
-  const proximoNome = `Anúncio ${grupos.length + 1}`;
-  const destinoEfetivo = grupos.includes(destino) ? destino : NOVO;
-  const grupoNovo = destinoEfetivo === NOVO ? novoApelido.trim() || proximoNome : destinoEfetivo;
-  const canalJaUsado = (provider: string) =>
-    destinoEfetivo !== NOVO &&
-    icals.some((s) => grupoDe(s) === destinoEfetivo && s.provider === provider);
+  // O anúncio do calendário novo é decidido sozinho (ver anuncioParaNovo): o dono só
+  // escolhe o canal e cola o link.
+  const grupoNovo = anuncioParaNovo(icals, novoCanal);
 
   const archive = async () => {
     setDeleting(true);
@@ -941,60 +931,19 @@ export default function Imovel() {
                 {icals.length === 0 ? "Conectar o primeiro calendário" : "Adicionar calendário"}
               </h3>
 
-              <div className="space-y-1.5">
-                <Label>De qual anúncio é?</Label>
-                <div className="flex flex-wrap gap-2">
-                  {grupos.map((g) => (
-                    <Button
-                      key={g}
-                      type="button"
-                      size="sm"
-                      variant={destinoEfetivo === g ? "default" : "outline"}
-                      onClick={() => setDestino(g)}
-                    >
-                      {g}
-                    </Button>
-                  ))}
+              <div className="flex gap-2">
+                {ICAL_CHANNELS.map((c) => (
                   <Button
+                    key={c.provider}
                     type="button"
                     size="sm"
-                    variant={destinoEfetivo === NOVO ? "default" : "outline"}
-                    onClick={() => setDestino(NOVO)}
+                    variant={novoCanal === c.provider ? "default" : "outline"}
+                    onClick={() => setNovoCanal(c.provider)}
                   >
-                    {grupos.length === 0 ? proximoNome : `+ Novo (${proximoNome})`}
+                    {c.label}
                   </Button>
-                </div>
+                ))}
               </div>
-
-              <div className="space-y-1.5">
-                <Label>Em qual canal?</Label>
-                <div className="flex gap-2">
-                  {ICAL_CHANNELS.map((c) => (
-                    <Button
-                      key={c.provider}
-                      type="button"
-                      size="sm"
-                      variant={novoCanal === c.provider ? "default" : "outline"}
-                      disabled={canalJaUsado(c.provider)}
-                      onClick={() => setNovoCanal(c.provider)}
-                    >
-                      {c.label}
-                      {canalJaUsado(c.provider) && " (já conectado)"}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              {destinoEfetivo === NOVO && (
-                <div className="space-y-1.5">
-                  <Label>Nome do anúncio (opcional)</Label>
-                  <Input
-                    value={novoApelido}
-                    onChange={(e) => setNovoApelido(e.target.value)}
-                    placeholder={proximoNome}
-                  />
-                </div>
-              )}
 
               <div className="space-y-1.5">
                 <Label>Link do calendário (iCal)</Label>
@@ -1015,10 +964,10 @@ export default function Imovel() {
                 size="sm"
                 className="w-full"
                 onClick={() => saveIcal("novo", novoCanal, grupoNovo)}
-                disabled={checkingIcal === "novo" || canalJaUsado(novoCanal)}
+                disabled={checkingIcal === "novo"}
               >
                 {checkingIcal === "novo" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Validar e adicionar
+                Adicionar como {grupoNovo} · {channelOf(novoCanal)?.label}
               </Button>
             </div>
 
