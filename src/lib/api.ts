@@ -831,6 +831,8 @@ export const guestApi = {
     checkout_date: string;
     guests: GuestInput[];
     term_accepted: boolean;
+    /** Hash do contrato exibido; se mudou, o servidor responde `term_changed`. */
+    term_hash?: string;
     /** PNG do canvas de assinatura. Obrigatório desde o termo 2.0. */
     assinatura: string;
     /**

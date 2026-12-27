@@ -1,4 +1,4 @@
-import { errors, handler, json, readJson } from "../_shared/lib/http.ts";
+import { AppError, errors, handler, json, readJson } from "../_shared/lib/http.ts";
 import { admin, appToday } from "../_shared/lib/db.ts";
 import {
   enviarTermoPorEmail, imagemDoDataUrl, registrarTermo, resolverContrato,
@@ -37,6 +37,8 @@ interface Body {
   checkout_date?: string;
   guests?: GuestInput[];
   term_accepted?: boolean;
+  /** Impressão digital do contrato que a tela mostrou. */
+  term_hash?: string;
   /** PNG do canvas: data:image/png;base64,... */
   assinatura?: string;
   /**
@@ -247,6 +249,11 @@ export default handler(async (req) => {
   // (A consulta antiga filtrava por `kind` porque a 0025 trouxe um segundo
   // termo ativo em `pt`; a função do banco mantém esse filtro.)
   const term = await resolverContrato(db, property.id, locale);
+  // O anfitrião pode publicar contrato novo ou mudar o frigobar enquanto o
+  // hóspede lê. Assinar um texto que ele não viu não vale: ele relê e assina.
+  if (body.term_hash && body.term_hash !== term.hash) {
+    throw new AppError("term_changed", "O contrato mudou enquanto você lia. Leia de novo antes de assinar.", 409);
+  }
 
   // ---- grava ---------------------------------------------------------------
   // Casa o cadastro com a reserva do calendário quando as datas batem, para o
