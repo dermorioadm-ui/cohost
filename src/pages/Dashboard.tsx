@@ -53,10 +53,11 @@ export default function Dashboard() {
 
       const [act, props, tsk, res, perfil] = await Promise.all([
         supabase.rpc("my_activation"),
-        supabase.from("properties").select("id, name").is("archived_at", null),
+        supabase.from("properties").select("id, name").eq("owner_id", user.id).is("archived_at", null),
         supabase
           .from("cleaning_tasks")
-          .select("id, checkout_date, checkout_time, next_checkin_date, status, turnover_price, guest_label, property_id, reservation_id")
+          .select("id, checkout_date, checkout_time, next_checkin_date, status, turnover_price, guest_label, property_id, reservation_id, properties!inner(owner_id)")
+          .eq("properties.owner_id", user.id)
           .gte("checkout_date", today)
           .lte("checkout_date", monthEnd)
           .neq("status", "cancelled")
@@ -64,7 +65,8 @@ export default function Dashboard() {
         // Só o canal de cada reserva: é o que pinta a tarja lateral do cartão.
         supabase
           .from("reservations")
-          .select("id, provider")
+          .select("id, provider, properties!inner(owner_id)")
+          .eq("properties.owner_id", user.id)
           .eq("status", "confirmed")
           .gte("checkout_date", today)
           .lte("checkout_date", monthEnd),

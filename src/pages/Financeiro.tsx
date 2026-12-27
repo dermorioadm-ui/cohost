@@ -93,6 +93,7 @@ export default function Financeiro() {
   const isCurrent = month === currentMonth();
 
   const load = useCallback(async () => {
+    if (!user) return;
     setLoading(true);
     const [sum, fee, tsk, props] = await Promise.all([
       supabase.rpc("owner_month_summary", { _month: month }),
@@ -101,11 +102,13 @@ export default function Financeiro() {
         .select(
           "id, amount, status, categories, description, property_id, cleaner_id, receipt_path, decision_note, created_at",
         )
+        .eq("owner_id", user.id)
         .eq("reference_month", month)
         .order("created_at", { ascending: false }),
       supabase
         .from("cleaning_tasks")
-        .select("id, property_id, checkout_date, turnover_price, photo_path")
+        .select("id, property_id, checkout_date, turnover_price, photo_path, properties!inner(owner_id)")
+        .eq("properties.owner_id", user.id)
         .eq("status", "completed")
         .gte("checkout_date", month)
         .lte("checkout_date", monthEnd(month))
@@ -113,6 +116,7 @@ export default function Financeiro() {
       supabase
         .from("properties")
         .select("id, name, supplies_enabled, supplies_monthly_price")
+        .eq("owner_id", user.id)
         .is("archived_at", null),
     ]);
 
@@ -134,7 +138,7 @@ export default function Financeiro() {
         .map((p) => ({ name: p.name, price: Number(p.supplies_monthly_price ?? 0) })),
     );
     setLoading(false);
-  }, [month]);
+  }, [month, user]);
 
   useEffect(() => {
     if (user) void load();

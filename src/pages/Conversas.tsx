@@ -70,10 +70,11 @@ export default function Conversas() {
 
     (async () => {
       const [props, sess] = await Promise.all([
-        supabase.from("properties").select("id, name").is("archived_at", null),
+        supabase.from("properties").select("id, name").eq("owner_id", user.id).is("archived_at", null),
         supabase
           .from("guest_sessions")
-          .select(CAMPOS)
+          .select(`${CAMPOS}, properties!inner(owner_id)`)
+          .eq("properties.owner_id", user.id)
           .order("last_message_at", { ascending: false, nullsFirst: false })
           .order("created_at", { ascending: false })
           .limit(50),
