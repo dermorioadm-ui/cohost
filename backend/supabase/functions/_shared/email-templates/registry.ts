@@ -202,6 +202,20 @@ ${rows([
     };
   },
 
+  /** Equipe: anfitrião escreveu no suporte. */
+  "suporte-novo": (p) => ({
+    subject: `Suporte: ${s(p.assunto)}`,
+    html: layout("Mensagem no suporte", `<p><strong>${esc(p.assunto)}</strong></p><p>${esc(p.texto)}</p><p>Responda no painel da plataforma, em Suporte.</p>`),
+    text: `Suporte: ${s(p.assunto)}\n\n${s(p.texto)}\n\nResponda no painel da plataforma, em Suporte.`,
+  }),
+
+  /** Anfitrião: o suporte respondeu. */
+  "suporte-resposta": (p) => ({
+    subject: `Resposta do suporte: ${s(p.assunto)}`,
+    html: layout("O suporte respondeu", `<p><strong>${esc(p.assunto)}</strong></p><p>${esc(p.texto)}</p><p>Para responder, abra Suporte no seu painel.</p>`),
+    text: `${s(p.assunto)}\n\n${s(p.texto)}\n\nPara responder, abra Suporte no seu painel.`,
+  }),
+
   /** Dono: a diarista contou o frigobar e faltam itens. */
   "frigobar-conferido": (p) => {
     const itens = (Array.isArray(p.itens) ? p.itens : []) as Array<{ nome?: string; faltam?: number }>;

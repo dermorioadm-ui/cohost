@@ -38,6 +38,7 @@ const AdminSistema = lazy(() => import("@/pages/AdminSistema"));
 const AdminPortaria = lazy(() => import("@/pages/AdminPortaria"));
 const AdminPipeline = lazy(() => import("@/pages/AdminPipeline"));
 const AdminConta = lazy(() => import("@/pages/AdminConta"));
+const Suporte = lazy(() => import("@/pages/Suporte"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -337,6 +338,23 @@ export default function App() {
                         element={
                           <Protected allow={["admin"]}>
                             <AdminConta />
+                          </Protected>
+                        }
+                      />
+
+                      <Route
+                        path="/suporte"
+                        element={
+                          <Protected allow={["owner"]}>
+                            <Suporte key="anfitriao" />
+                          </Protected>
+                        }
+                      />
+                      <Route
+                        path="/admin/suporte"
+                        element={
+                          <Protected allow={["admin"]}>
+                            <Suporte key="equipe" equipe />
                           </Protected>
                         }
                       />
