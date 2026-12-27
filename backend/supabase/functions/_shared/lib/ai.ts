@@ -6,7 +6,7 @@ import { errors } from "./http.ts";
  * Camada de IA da assistente do hóspede.
  *
  * Dois provedores, escolhidos por AI_PROVIDER no .env:
- *   - "anthropic" (padrão)  -> SDK oficial da Anthropic, modelo claude-opus-5
+ *   - "anthropic" (padrão)  -> SDK oficial da Anthropic, modelo claude-haiku-5-5
  *   - "google"              -> Gemini via REST
  *
  * Ambos expõem a mesma interface e devolvem um stream de texto, para o chat
@@ -33,10 +33,13 @@ export interface ChatProvider {
 }
 
 // ---------------------------------------------------------------------------
-// Anthropic — claude-opus-5
+// Anthropic — claude-haiku-5-5
 // ---------------------------------------------------------------------------
 
-const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5";
+const ANTHROPIC_DEFAULT_MODEL = "claude-haiku-5-5";
+
+/** O que o hóspede lê quando o modelo recusa. Exportado para o WhatsApp avisar o anfitrião. */
+export const RECUSA = "Não consigo responder isso por aqui. Vou pedir para o responsável pelo imóvel falar com você.";
 
 class AnthropicProvider implements ChatProvider {
   readonly name = "anthropic";
@@ -54,21 +57,20 @@ class AnthropicProvider implements ChatProvider {
       { role: "user" as const, content: req.message },
     ];
 
-    // `fallbacks: "default"` faz a Anthropic reexecutar a requisição em outro
-    // modelo caso os classificadores de segurança recusem — em vez de devolver
-    // a recusa para o hóspede. Custa nada quando não acontece.
+    // `fallbacks` reexecuta em outro modelo quando os classificadores recusam.
+    // O Haiku 5.5 não tem esse recurso; nele a recusa é tratada abaixo.
+    const comReserva = !this.model.includes("haiku");
     const stream = this.#client.beta.messages.stream({
       model: this.model,
       max_tokens: req.maxTokens ?? env.aiMaxTokens(),
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      ...(comReserva ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
       // O prompt do imóvel é estável entre mensagens e entre hóspedes:
       // cacheado, as respostas seguintes ficam bem mais baratas.
       system: [
         { type: "text", text: req.system, cache_control: { type: "ephemeral" } },
       ],
       // Resposta de FAQ de hóspede: prioriza latência. O modelo continua com
-      // raciocínio adaptativo (padrão no opus-5), só que raso.
+      // raciocínio adaptativo, só que raso. O raciocínio conta em max_tokens.
       output_config: { effort: "low" },
       messages,
     });
@@ -85,8 +87,7 @@ class AnthropicProvider implements ChatProvider {
       if (final.stop_reason === "refusal") {
         // Toda a cadeia (modelo + fallback) recusou. Raro num assistente de
         // hospedagem, mas o hóspede não pode ficar sem resposta.
-        yield "\n\nNão consigo responder isso por aqui. " +
-          "Vou pedir para o responsável pelo imóvel falar com você.";
+        yield "\n\n" + RECUSA;
       }
 
       if (final.stop_reason === "max_tokens") {

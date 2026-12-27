@@ -824,6 +824,10 @@ export interface EstadoItens {
   itens: Array<{ id: string; item: string; reportado_em: string; fora_do_prazo: boolean }>;
 }
 
+/** Resposta do anfitrião no WhatsApp. `id` é da tela: repetir não envia duas vezes. */
+export const responderWhatsApp = (body: { session_id: string; id: string; texto: string }) =>
+  request<{ ok: true; repetida?: boolean }>("whatsapp-responder", { body });
+
 export const guestApi = {
   register: (body: {
     property_slug: string;
@@ -833,6 +837,8 @@ export const guestApi = {
     term_accepted: boolean;
     /** Hash do contrato exibido; se mudou, o servidor responde `term_changed`. */
     term_hash?: string;
+    /** Versão do texto de aceite do WhatsApp, quando o titular marcou. */
+    whatsapp_aceite?: string;
     /** PNG do canvas de assinatura. Obrigatório desde o termo 2.0. */
     assinatura: string;
     /**

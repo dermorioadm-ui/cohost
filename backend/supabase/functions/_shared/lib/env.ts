@@ -48,7 +48,7 @@ export const env = {
 
   aiProvider: () => optional("AI_PROVIDER", "anthropic"),
   aiModel: () => optional("AI_MODEL"),
-  aiMaxTokens: () => num("AI_MAX_OUTPUT_TOKENS", 800),
+  aiMaxTokens: () => num("AI_MAX_OUTPUT_TOKENS", 2000),
 
   emailProvider: () => optional("EMAIL_PROVIDER", "resend"),
   emailFrom: () => optional("EMAIL_FROM_ADDRESS", "nao-responda@hospedepay.org"),

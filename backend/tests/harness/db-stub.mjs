@@ -20,7 +20,7 @@ const lit = (v) => {
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   return `$q$${String(v)}$q$`;
 };
-const SETOF = new Set(["resolve_guest_session", "item_prazo"]);
+const SETOF = new Set(["resolve_guest_session", "item_prazo", "claim_notifications"]);
 
 // globalThis: a função é empacotada com a PRÓPRIA cópia deste arquivo; o estado precisa ser compartilhado.
 export const storageLog = (globalThis.__storageLog ??= { objetos: new Map(), removidos: [] });
@@ -45,6 +45,16 @@ export function admin() {
           return r.error ? { data: null, error: r.error } : { data: null, error: null };
         }
         if (q.ins) {
+          if (Array.isArray(q.ins)) {
+            const linhas = [];
+            for (const row of q.ins) {
+              const k = Object.keys(row);
+              const x = psql(`insert into public.${tabela} (${k.join(",")}) values (${k.map((c) => lit(row[c])).join(",")}) returning to_jsonb(${tabela}.*)`);
+              if (x.error) return { data: null, error: x.error };
+              linhas.push(JSON.parse(x.out.split("\n")[0]));
+            }
+            return { data: linhas, error: null };
+          }
           const ks = Object.keys(q.ins);
           const r = psql(`insert into public.${tabela} (${ks.join(",")}) values (${ks.map((k) => lit(q.ins[k])).join(",")}) returning to_jsonb(${tabela}.*)`);
           if (r.error) return { data: null, error: r.error };
@@ -53,7 +63,12 @@ export function admin() {
         const conds = [...q.where.map(([c, v]) => `${c} = ${lit(v)}`), ...q.nulls.map((c) => `${c} is null`), ...(q.nnulls ?? []).map((c) => `${c} is not null`), ...q.lts.map(([c, v]) => c.includes(".")
           ? `registration_id in (select id from public.${c.split(".")[0]} where ${c.split(".")[1]} < ${lit(v)})` // embed !inner simulado (so o caso do job-retencao)
           : `${c} < ${lit(v)}`)];
+        for (const [c, op, v] of q.cmp ?? []) conds.push(`${c} ${op} ${lit(v)}`);
         const w = conds.length ? " where " + conds.join(" and ") : "";
+        if (q.head) {
+          const n = psql(`select count(*) from public.${tabela}${w}`);
+          return n.error ? { data: null, error: n.error } : { data: null, count: Number(n.out), error: null };
+        }
         const o = q.order ? ` order by ${q.order[0]} ${q.order[1] ? "asc" : "desc"}` : "";
         const l = q.lim ? ` limit ${q.lim}` : "";
         const r = psql(`select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from (select ${q.cols} from public.${tabela}${w}${o}${l}) t`);
@@ -61,7 +76,9 @@ export function admin() {
         return { data: JSON.parse(r.out), error: null };
       };
       const b = {
-        select(c) { q.cols = c.replace(/,?\s*[a-z_]+!inner\([^)]*\)/g, ""); return b; },
+        gte(c, v) { (q.cmp ??= []).push([c, ">=", v]); return b; },
+        lte(c, v) { (q.cmp ??= []).push([c, "<=", v]); return b; },
+        select(c, o) { if (o?.head) q.head = true; q.cols = c.replace(/,?\s*[a-z_]+!inner\([^)]*\)/g, ""); return b; },
         insert(row) { q.ins = row; return b; },
         update(row) { q.upd = row; return b; },
         not(c, op, v) { if (op === "is" && v === null) q.nnulls = [...(q.nnulls ?? []), c]; return b; },
@@ -83,6 +100,7 @@ export function admin() {
             storageLog.objetos.set(`${bucket}/${path}`, { tamanho: bytes.length, tipo: opts?.contentType, bytes });
             return { error: null };
           },
+          async createSignedUrl(path) { return { data: { signedUrl: `http://stub/${bucket}/${path}` }, error: null }; },
           async remove(paths) {
             for (const p of paths) { storageLog.objetos.delete(`${bucket}/${p}`); storageLog.removidos.push(`${bucket}/${p}`); }
             return { error: null };
@@ -96,3 +114,5 @@ export const asUser = () => { throw new Error("asUser nao usado no guest-itens")
 export const appToday = () => new Date().toISOString().slice(0, 10);
 export const addDays = (d, n) => d;
 export const requireCron = () => {};
+// Sessão do anfitrião no harness: "Bearer <uuid>".
+export const requireUser = async (req) => ({ id: (req.headers.get("authorization") ?? "").replace("Bearer ", ""), email: null, role: "owner" });

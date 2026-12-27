@@ -1,6 +1,7 @@
 import { handler, json } from "../_shared/lib/http.ts";
 import { admin, requireCron } from "../_shared/lib/db.ts";
 import { env, optional } from "../_shared/lib/env.ts";
+import { enviarTemplate } from "../_shared/lib/whatsapp.ts";
 import { hasTemplate, renderEmail } from "../_shared/email-templates/registry.ts";
 
 /**
@@ -137,6 +138,7 @@ async function sendEmail(n: Notification): Promise<string> {
 const WA_TEMPLATES: Record<string, string> = {
   "cleaner-invite": optional("WHATSAPP_TEMPLATE_CLEANER_INVITE", "convite_diarista"),
   "new-reservation": optional("WHATSAPP_TEMPLATE_NEW_RESERVATION", "nova_reserva"),
+  "guest-welcome-wa": optional("WHATSAPP_TEMPLATE_GUEST_WELCOME", "boas_vindas_hospede"),
 };
 
 async function sendWhatsApp(n: Notification): Promise<string> {
@@ -150,35 +152,13 @@ async function sendWhatsApp(n: Notification): Promise<string> {
   const templateName = WA_TEMPLATES[n.template];
   if (!templateName) throw new Error(`template WhatsApp desconhecido: ${n.template}`);
 
-  const phoneId = optional("WHATSAPP_PHONE_NUMBER_ID");
-  const token = optional("WHATSAPP_ACCESS_TOKEN");
-  if (!phoneId || !token) throw new Error("credenciais do WhatsApp ausentes");
-
-  // Mensagem iniciada pelo negócio exige template aprovado; as variáveis
-  // entram em ordem posicional.
-  const params = Object.values(n.payload)
+  // As variáveis do template são posicionais. `params` traz a ordem explícita:
+  // o jsonb reordena as chaves, então a ordem do objeto não serve.
+  const params = (Array.isArray(n.payload.params) ? n.payload.params : Object.values(n.payload))
     .filter((v) => typeof v === "string" || typeof v === "number")
     .slice(0, 10)
-    .map((v) => ({ type: "text", text: String(v) }));
-
-  const res = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to: n.to_phone_e164,
-      type: "template",
-      template: {
-        name: templateName,
-        language: { code: n.locale === "pt" ? "pt_BR" : n.locale },
-        components: params.length ? [{ type: "body", parameters: params }] : [],
-      },
-    }),
-  });
-
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`WhatsApp ${res.status}: ${JSON.stringify(body)}`);
-  return String(body?.messages?.[0]?.id ?? "");
+    .map(String);
+  return await enviarTemplate(n.to_phone_e164, templateName, n.locale, params);
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +205,11 @@ export default handler(async (req) => {
       await db.rpc("fail_notification", { _id: n.id, _error: message.slice(0, 500) });
       failed++;
     }
+  }
+
+  if (env.whatsappEnabled()) {
+    const { error: pend } = await db.rpc("whatsapp_pendentes");
+    if (pend) console.error("whatsapp_pendentes:", pend.message);
   }
 
   const summary = { claimed: items.length, sent, failed, skipped };

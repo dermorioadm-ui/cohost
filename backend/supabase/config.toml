@@ -114,6 +114,10 @@ verify_jwt = false
 [functions.stripe-webhook]
 verify_jwt = false
 
+# Resposta do anfitrião no WhatsApp: exige login.
+[functions.whatsapp-responder]
+verify_jwt = true
+
 [functions.whatsapp-webhook]
 verify_jwt = false
 

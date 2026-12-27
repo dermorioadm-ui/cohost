@@ -216,6 +216,21 @@ ${rows([
     text: `${s(p.assunto)}\n\n${s(p.texto)}\n\nPara responder, abra Suporte no seu painel.`,
   }),
 
+  /** Dono: hóspede precisa dele no WhatsApp. */
+  "conversa-atencao": (p) => {
+    const motivo = ({
+      emergencia: "Pode ser uma EMERGÊNCIA.",
+      nao_sabe: "A assistente não sabia responder.",
+      midia: "O hóspede mandou algo que a assistente não lê (foto, áudio ou arquivo).",
+      falha: "A assistente não conseguiu responder.",
+    } as Record<string, string>)[s(p.motivo)] ?? "O hóspede mandou mensagem e está esperando você.";
+    return {
+      subject: `${s(p.motivo) === "emergencia" ? "[URGENTE] " : ""}${s(p.guest_name)} precisa de você, ${s(p.property_name)}`,
+      html: layout("Hóspede precisa de você", `<p>${esc(motivo)}</p><p><strong>${esc(p.guest_name)}</strong>, ${esc(p.property_name)}:</p><p>${esc(p.texto)}</p><p>Responda no painel, em Conversas.</p>`),
+      text: `${motivo}\n\n${s(p.guest_name)}, ${s(p.property_name)}:\n${s(p.texto)}\n\nResponda no painel, em Conversas.`,
+    };
+  },
+
   /** Dono: a diarista contou o frigobar e faltam itens. */
   "frigobar-conferido": (p) => {
     const itens = (Array.isArray(p.itens) ? p.itens : []) as Array<{ nome?: string; faltam?: number }>;
