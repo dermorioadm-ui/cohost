@@ -110,6 +110,9 @@ export default function GuestChat() {
   const [termoUrl, setTermoUrl] = useState<string | null>(null);
   /** Texto integral do termo ATIVO, lido do banco. Ver `carregarTermo`. */
   const [termoCompleto, setTermoCompleto] = useState<string>("");
+  /** De onde veio o texto: contrato do imóvel ou termo padrão; e se falta tradução. */
+  const [termoOrigem, setTermoOrigem] = useState<"imovel" | "padrao">("padrao");
+  const [termoSemTraducao, setTermoSemTraducao] = useState(false);
   /** "ocioso" | "enviando" | "feito" — o aviso de saída na tela de escolha. */
   const [saida, setSaida] = useState<"ocioso" | "enviando" | "feito">("ocioso");
   const [busy, setBusy] = useState(false);
@@ -205,27 +208,26 @@ export default function GuestChat() {
     let vivo = true;
 
     (async () => {
-      const buscar = (locale: string) =>
-        supabase
-          .from("term_versions")
-          .select("body")
-          .eq("kind", "cadastro_hospede")
-          .eq("locale", locale)
-          .eq("active", true)
-          .maybeSingle();
+      // A MESMA função que o servidor usa para gravar o cadastro e gerar o PDF:
+      // contrato publicado do imóvel, senão o termo padrão (com queda para PT).
+      // Idioma sem tradução volta em PT com `aviso_idioma`.
+      const { data } = await supabase.rpc("contrato_do_imovel", {
+        _slug: slug,
+        _locale: idioma,
+      });
+      const r = data as { corpo?: string; origem?: "imovel" | "padrao"; aviso_idioma?: boolean } | null;
 
-      // Mesma queda para português do servidor: melhor a pessoa ler no
-      // tradutor do que não ter o que ler.
-      let { data } = await buscar(idioma);
-      if (!data && idioma !== "pt") ({ data } = await buscar("pt"));
-
-      if (vivo) setTermoCompleto((data?.body as string | undefined) ?? "");
+      if (vivo) {
+        setTermoCompleto(r?.corpo ?? "");
+        setTermoOrigem(r?.origem ?? "padrao");
+        setTermoSemTraducao(Boolean(r?.aviso_idioma));
+      }
     })();
 
     return () => {
       vivo = false;
     };
-  }, [idioma]);
+  }, [idioma, slug]);
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -1047,7 +1049,9 @@ export default function GuestChat() {
                   />
                   <span
                     className="text-xs leading-relaxed text-muted-foreground"
-                    dangerouslySetInnerHTML={{ __html: t.termText }}
+                    dangerouslySetInnerHTML={{
+                      __html: termoOrigem === "imovel" ? t.termTextImovel : t.termText,
+                    }}
                   />
                 </label>
 
@@ -1056,8 +1060,16 @@ export default function GuestChat() {
                     fechar isto, e o leitor de tela já sabe anunciar. E fora do
                     `<label>` de propósito — dentro dele, abrir o texto marcaria
                     a caixa de aceite, que é o oposto do que se quer aqui. */}
+                {termoSemTraducao && (
+                  <p className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+                    {t.termNoTranslation}
+                  </p>
+                )}
                 {termoCompleto && (
-                  <details className="rounded-xl border border-border bg-surface">
+                  <details
+                    open={termoOrigem === "imovel"}
+                    className="rounded-xl border border-border bg-surface"
+                  >
                     <summary className="flex min-h-[44px] cursor-pointer list-none items-center px-3 text-xs font-semibold text-primary">
                       {t.termFull}
                     </summary>

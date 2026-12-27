@@ -1,7 +1,7 @@
 import { errors, handler, json, readJson } from "../_shared/lib/http.ts";
 import { admin, appToday } from "../_shared/lib/db.ts";
 import {
-  enviarTermoPorEmail, imagemDoDataUrl, registrarTermo,
+  enviarTermoPorEmail, imagemDoDataUrl, registrarTermo, resolverContrato,
 } from "../_shared/lib/termo.ts";
 import { env } from "../_shared/lib/env.ts";
 
@@ -242,20 +242,11 @@ export default handler(async (req) => {
     ? body.locale!
     : env.defaultLocale();
 
-  // O filtro por `kind` não é enfeite: esta consulta nasceu quando existia um
-  // termo só no sistema, e a 0025 acrescentou o do Hermes. A partir dali havia
-  // DOIS termos ativos em `pt`, `maybeSingle()` passou a devolver nulo (mais de
-  // uma linha), e todo cadastro de hóspede morria em "Termo de responsabilidade
-  // indisponível". Publicar um terceiro assunto sem este filtro quebraria de novo.
-  const { data: term } = await db
-    .from("term_versions")
-    .select("id, version")
-    .eq("kind", "cadastro_hospede")
-    .eq("locale", locale)
-    .eq("active", true)
-    .maybeSingle();
-
-  if (!term) throw errors.upstream("Termo de responsabilidade indisponível");
+  // Contrato do imóvel (publicado) ou, na falta dele, o termo padrão do
+  // idioma. Resolvido UMA vez: o mesmo texto grava o cadastro e gera o PDF.
+  // (A consulta antiga filtrava por `kind` porque a 0025 trouxe um segundo
+  // termo ativo em `pt`; a função do banco mantém esse filtro.)
+  const term = await resolverContrato(db, property.id, locale);
 
   // ---- grava ---------------------------------------------------------------
   // Casa o cadastro com a reserva do calendário quando as datas batem, para o
@@ -305,7 +296,8 @@ export default handler(async (req) => {
       reservation_id: reservation?.id ?? null,
       checkin_date: body.checkin_date,
       checkout_date: body.checkout_date,
-      term_version_id: term.id,
+      term_version_id: term.term_version_id,
+      contrato_versao_id: term.contrato_versao_id,
       term_accepted_ip: ip,
       term_user_agent: req.headers.get("user-agent"),
       locale,
@@ -487,6 +479,7 @@ export default handler(async (req) => {
       assinaturaDataUrl: body.assinatura!,
       rostoDataUrl: body.selfie ?? null,
       documento: documentoDoResponsavel,
+      contrato: term,
       locale,
       ip,
       userAgent: req.headers.get("user-agent"),
@@ -609,7 +602,7 @@ export default handler(async (req) => {
         checkout_date: body.checkout_date,
         checkin_time: property.checkin_time,
         checkout_time: property.checkout_time,
-        term_version: term.version,
+        term_version: term.versao,
         // Este e-mail é o comprovante do aceite, então leva a data em que ele
         // aconteceu — sem isso o hóspede tem um recibo sem quando.
         term_accepted_at: new Date().toLocaleString("pt-BR", {

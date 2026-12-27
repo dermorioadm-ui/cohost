@@ -54,6 +54,47 @@ export interface EntradaTermo {
   userAgent?: string | null;
   /** Linhas extras do documento: pessoas cadastradas, datas da estadia, etc. */
   detalhes?: Array<[string, string]>;
+  /**
+   * Contrato já resolvido por quem chama (guest-register resolve UMA vez e usa
+   * o mesmo para gravar o cadastro e gerar o PDF — sem janela para uma
+   * publicação no meio mudar o texto entre os dois passos).
+   */
+  contrato?: ContratoEfetivo | null;
+}
+
+/** O texto que vale para um imóvel, vindo de `contrato_efetivo` (única fonte). */
+export interface ContratoEfetivo {
+  origem: "imovel" | "padrao";
+  contrato_versao_id: string | null;
+  term_version_id: string;
+  titulo: string;
+  corpo: string;
+  /** Rótulo da versão para o comprovante: "3.0" (padrão) ou "imovel-v2". */
+  versao: string;
+  locale_usado: string;
+  aviso_idioma: boolean;
+}
+
+/**
+ * Qual termo de cadastro vale para este imóvel, neste idioma.
+ *
+ * Contrato publicado do imóvel, senão o padrão global. A tela do hóspede lê a
+ * mesma função (via `contrato_do_imovel`), então o que ele lê é o que vira PDF.
+ */
+export async function resolverContrato(
+  db: SupabaseClient,
+  propertyId: string,
+  locale: string,
+): Promise<ContratoEfetivo> {
+  const { data, error } = await db.rpc("contrato_efetivo", {
+    _property_id: propertyId,
+    _locale: locale,
+  });
+  if (error || !data) {
+    if (error) console.error("contrato_efetivo falhou:", error.message);
+    throw errors.upstream("Termo de responsabilidade indisponível");
+  }
+  return data as ContratoEfetivo;
 }
 
 export interface ResultadoTermo {
@@ -416,29 +457,39 @@ export async function registrarTermo(
   const png = pngDoDataUrl(entrada.assinaturaDataUrl);
   const locale = entrada.locale ?? "pt";
 
-  const { data: termo } = await db
-    .from("term_versions")
-    .select("id, title, body, version")
-    .eq("kind", entrada.kind)
-    .eq("locale", locale)
-    .eq("active", true)
-    .maybeSingle();
+  let usado: { id: string | null; title: string; body: string };
+  let contratoVersaoId: string | null = null;
 
-  // Sem termo publicado no idioma, cai para português em vez de falhar: é
-  // melhor a pessoa assinar um documento que ela consegue ler no tradutor do
-  // que não conseguir concluir o cadastro.
-  const { data: fallback } = termo
-    ? { data: null }
-    : await db
-        .from("term_versions")
-        .select("id, title, body, version")
-        .eq("kind", entrada.kind)
-        .eq("locale", "pt")
-        .eq("active", true)
-        .maybeSingle();
+  if (entrada.kind === "cadastro_hospede") {
+    const c = entrada.contrato ?? (await resolverContrato(db, entrada.propertyId, locale));
+    usado = { id: c.term_version_id, title: c.titulo, body: c.corpo };
+    contratoVersaoId = c.contrato_versao_id;
+  } else {
+    const { data: termo } = await db
+      .from("term_versions")
+      .select("id, title, body, version")
+      .eq("kind", entrada.kind)
+      .eq("locale", locale)
+      .eq("active", true)
+      .maybeSingle();
 
-  const usado = termo ?? fallback;
-  if (!usado) throw errors.upstream("Termo indisponível no momento");
+    // Sem termo publicado no idioma, cai para português em vez de falhar: é
+    // melhor a pessoa assinar um documento que ela consegue ler no tradutor do
+    // que não conseguir concluir o cadastro.
+    const { data: fallback } = termo
+      ? { data: null }
+      : await db
+          .from("term_versions")
+          .select("id, title, body, version")
+          .eq("kind", entrada.kind)
+          .eq("locale", "pt")
+          .eq("active", true)
+          .maybeSingle();
+
+    const achado = termo ?? fallback;
+    if (!achado) throw errors.upstream("Termo indisponível no momento");
+    usado = achado;
+  }
 
   const { data: imovel } = await db
     .from("properties")
@@ -510,6 +561,7 @@ export async function registrarTermo(
       declarado_em: entrada.declaradoEm ?? null,
       assinado_em: assinadoEm,
       term_version_id: usado.id,
+      contrato_versao_id: contratoVersaoId,
       term_texto: usado.body,
       term_titulo: usado.title,
       assinatura_path: assinaturaPath,

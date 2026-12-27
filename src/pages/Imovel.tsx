@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Copy, DoorOpen, Home,
+  CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Copy, DoorOpen, FileSignature, Home,
   Link as LinkIcon, Loader2, MessageCircle, ShoppingBasket, Sparkles, Trash2,
   Share2, UserPlus, Users,
 } from "lucide-react";
@@ -15,6 +15,7 @@ import { supabase, api, icalFeedUrl } from "@/lib/api";
 import { PorterConnect } from "@/components/PorterConnect";
 import { PortariaOferta } from "@/components/PortariaOferta";
 import { TermosAssinados } from "@/components/TermosAssinados";
+import { ContratoImovel } from "@/components/ContratoImovel";
 import { useAuth } from "@/hooks/useAuth";
 import { HermesCard } from "@/components/HermesCard";
 import { FechamentoFatura } from "@/components/FechamentoFatura";
@@ -129,7 +130,7 @@ interface Agreement {
   supplies_monthly_price: number;
 }
 
-type StepKey = "imovel" | "calendario" | "limpeza" | "insumos" | "atendimento" | "portaria";
+type StepKey = "imovel" | "calendario" | "limpeza" | "insumos" | "atendimento" | "contrato" | "portaria";
 
 const TODAS: { key: StepKey; label: string; icon: typeof Home }[] = [
   { key: "imovel", label: "Imóvel", icon: Home },
@@ -137,6 +138,7 @@ const TODAS: { key: StepKey; label: string; icon: typeof Home }[] = [
   { key: "limpeza", label: "Limpeza", icon: Users },
   { key: "insumos", label: "Insumos", icon: ShoppingBasket },
   { key: "atendimento", label: "Atendimento", icon: MessageCircle },
+  { key: "contrato", label: "Contrato", icon: FileSignature },
   { key: "portaria", label: "Portaria", icon: DoorOpen },
 ];
 
@@ -163,6 +165,7 @@ export default function Imovel() {
   const [cleaners, setCleaners] = useState<ConnectedProfile[]>([]);
   const [pending, setPending] = useState<PendingInvite[]>([]);
   const [porterActive, setPorterActive] = useState(false);
+  const [contratoProprio, setContratoProprio] = useState(false);
   const [agreement, setAgreement] = useState<Agreement | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -312,6 +315,8 @@ export default function Imovel() {
         return form.supplies_enabled;
       case "atendimento":
         return Boolean(form.auto_message_confirmed_at) && form.ai_enabled;
+      case "contrato":
+        return contratoProprio;
       case "portaria":
         return porterActive;
     }
@@ -1605,6 +1610,14 @@ export default function Imovel() {
               <HermesCard propertyId={form.id} />
             </div>
           )}
+        </>
+      )}
+
+      {/* -------------------------------------------------------- Contrato */}
+      {step === "contrato" && (
+        <>
+          <ContratoImovel propertyId={form.id} onMudou={setContratoProprio} />
+          {stepFooter}
         </>
       )}
 
