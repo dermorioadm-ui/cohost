@@ -44,7 +44,7 @@ interface Textos {
   nights: (n: number) => string;
   term: string; termText: string; termFull: string;
   /** Contrato próprio do imóvel: sem resumo fixo, o texto integral é o que vale. */
-  termTextImovel: string; termNoTranslation: string;
+  termTextImovel: string; termNoTranslation: string; termChanged: string;
   signTitle: string; signHint: string; signMissing: string;
   submit: string; sending: string;
   placeholder: string; assistant: string; hello: string; helpYou: string;
@@ -132,6 +132,7 @@ export const T: Record<Idioma, Textos> = {
       "Concordo que eventual disputa corre no <b>foro da comarca do imóvel</b>.",
     termFull: "Ler o termo completo",
     termTextImovel: "Li o <b>contrato deste imóvel</b> (texto completo abaixo) e aceito todas as cláusulas.",
+    termChanged: "O contrato mudou enquanto você lia. Leia de novo e assine.",
     termNoTranslation: "Este contrato ainda não tem tradução. Está em português; use o tradutor do seu aparelho se precisar.",
     signTitle: "Assine o termo",
     signHint: "Assine com o dedo. O documento assinado é enviado ao anfitrião.",
@@ -253,6 +254,7 @@ export const T: Record<Idioma, Textos> = {
       "I agree that any dispute is heard in the <b>courts of the district where the property is</b>.",
     termFull: "Read the full statement",
     termTextImovel: "I have read the <b>contract for this property</b> (full text below) and accept all of its clauses.",
+    termChanged: "The contract changed while you were reading. Please read it again and sign.",
     termNoTranslation: "This contract has no translation yet. It is in Portuguese; use your device translator if needed.",
     signTitle: "Sign the statement",
     signHint: "Sign with your finger. The signed document is sent to the host.",
@@ -374,6 +376,7 @@ export const T: Record<Idioma, Textos> = {
       "Acepto que cualquier disputa se resuelva en el <b>fuero de la comarca del inmueble</b>.",
     termFull: "Leer el término completo",
     termTextImovel: "He leído el <b>contrato de este inmueble</b> (texto completo abajo) y acepto todas sus cláusulas.",
+    termChanged: "El contrato cambió mientras lo leías. Léelo de nuevo y firma.",
     termNoTranslation: "Este contrato aún no tiene traducción. Está en portugués; use el traductor de su dispositivo si lo necesita.",
     signTitle: "Firma el término",
     signHint: "Firma con el dedo. El documento firmado se envía al anfitrión.",

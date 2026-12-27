@@ -117,6 +117,9 @@ export default function GuestChat() {
   /** De onde veio o texto: contrato do imóvel ou termo padrão; e se falta tradução. */
   const [termoOrigem, setTermoOrigem] = useState<"imovel" | "padrao">("padrao");
   const [termoSemTraducao, setTermoSemTraducao] = useState(false);
+  /** Impressão digital do texto mostrado; o servidor recusa se ele mudou. */
+  const [termoHash, setTermoHash] = useState<string | undefined>();
+  const [termoVersao, setTermoVersao] = useState(0);
   /** "ocioso" | "enviando" | "feito" — o aviso de saída na tela de escolha. */
   const [saida, setSaida] = useState<"ocioso" | "enviando" | "feito">("ocioso");
   const [busy, setBusy] = useState(false);
@@ -316,19 +319,20 @@ export default function GuestChat() {
         _slug: slug,
         _locale: idioma,
       });
-      const r = data as { corpo?: string; origem?: "imovel" | "padrao"; aviso_idioma?: boolean } | null;
+      const r = data as { corpo?: string; origem?: "imovel" | "padrao"; aviso_idioma?: boolean; hash?: string } | null;
 
       if (vivo) {
         setTermoCompleto(r?.corpo ?? "");
         setTermoOrigem(r?.origem ?? "padrao");
         setTermoSemTraducao(Boolean(r?.aviso_idioma));
+        setTermoHash(r?.hash);
       }
     })();
 
     return () => {
       vivo = false;
     };
-  }, [idioma, slug]);
+  }, [idioma, slug, termoVersao]);
 
   /** O texto que ele vai assinar traz a cláusula de itens quebrados (termo 4.0 ativo)? Então o resumo também. */
   const temClausulaItens = /ITENS QUEBRADOS|BROKEN OR DEFECTIVE|ARTÍCULOS ROTOS/.test(termoCompleto);
@@ -520,6 +524,7 @@ export default function GuestChat() {
           document_photo: g.fotoDataUrl || undefined,
         })),
         term_accepted: true,
+        term_hash: termoHash,
         assinatura,
         selfie: selfie ?? undefined,
         locale: idioma,
@@ -531,6 +536,15 @@ export default function GuestChat() {
       setTermoUrl(res.termo_url);
       setMode("sucesso");
     } catch (e) {
+      // O contrato mudou no meio: mostra o novo e pede aceite e assinatura de novo.
+      if (e instanceof ApiError && e.code === "term_changed") {
+        setTerm(false);
+        setAssinatura(null);
+        setTermoVersao((v) => v + 1);
+        irPara(2);
+        setError(t.termChanged);
+        return;
+      }
       setError(e instanceof Error ? e.message : "Não consegui concluir o cadastro");
     } finally {
       setBusy(false);
@@ -1377,7 +1391,7 @@ export default function GuestChat() {
                 )}
                 {termoCompleto && (
                   <details
-                    open={termoOrigem === "imovel"}
+                    open={termoOrigem === "imovel" || /ANEXO - |ANNEX - /.test(termoCompleto)}
                     className="rounded-xl border border-border bg-surface"
                   >
                     <summary className="flex min-h-[44px] cursor-pointer list-none items-center px-3 text-xs font-semibold text-primary">

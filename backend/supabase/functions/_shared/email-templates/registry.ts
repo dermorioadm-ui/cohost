@@ -202,6 +202,19 @@ ${rows([
     };
   },
 
+  /** Dono: a diarista contou o frigobar e faltam itens. */
+  "frigobar-conferido": (p) => {
+    const itens = (Array.isArray(p.itens) ? p.itens : []) as Array<{ nome?: string; faltam?: number }>;
+    const body = `<p>A diarista contou o frigobar de <strong>${esc(p.property_name)}</strong> (saída de ${esc(brDate(p.checkout_date))}). Faltam:</p>
+${rows(itens.map((i) => [s(i.nome), s(i.faltam)] as [string, string]))}
+<p>Confirme o consumo em Imóveis, na aba Frigobar. Nada foi cobrado do hóspede.</p>`;
+    return {
+      subject: `Frigobar para conferir — ${s(p.property_name)}`,
+      html: layout("Frigobar para conferir", body),
+      text: `Frigobar de ${s(p.property_name)}: faltam ${itens.map((i) => `${s(i.faltam)} ${s(i.nome)}`).join(", ")}. Confirme na aba Frigobar do imóvel.`,
+    };
+  },
+
   /** Dono: limpeza concluída. */
   "cleaning-completed": (p) => {
     const body = `<p>A limpeza de <strong>${esc(p.property_name)}</strong> foi concluída.</p>

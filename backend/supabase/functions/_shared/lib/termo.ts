@@ -69,6 +69,8 @@ export interface ContratoEfetivo {
   term_version_id: string;
   titulo: string;
   corpo: string;
+  /** md5 do corpo: a tela devolve para provar que leu ESTE texto. */
+  hash: string;
   /** Rótulo da versão para o comprovante: "3.0" (padrão) ou "imovel-v2". */
   versao: string;
   locale_usado: string;

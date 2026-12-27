@@ -24,6 +24,7 @@ import {
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { AssinarLimpeza } from "@/components/AssinarLimpeza";
+import { ConferirFrigobar } from "@/components/ConferirFrigobar";
 import { AssinaturasPendentes } from "@/components/AssinaturasPendentes";
 import { supabase } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -422,6 +423,8 @@ export default function CleanerAgenda() {
                       R$ {Number(task.turnover_price).toFixed(0)}
                     </span>
                   </div>
+
+                  {date === today && <ConferirFrigobar taskId={task.id} />}
 
                   {task.status === "completed" ? (
                     <div className="mt-4 flex items-center gap-2 rounded-xl bg-success/10 px-4 py-3 text-success">
