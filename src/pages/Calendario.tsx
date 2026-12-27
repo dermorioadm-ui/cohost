@@ -143,15 +143,22 @@ export default function Calendario() {
        * de fechadura; a reserva carrega quem é o hóspede). As funções abaixo
        * devolvem só o que a agenda dela precisa: onde é, e quando está ocupado.
        */
+      // Admin lê as limpezas de todos os anfitriões; aqui entram só as dele. A
+      // diarista não lê `properties`, então para ela o vínculo zeraria a agenda.
+      const camposLimpeza =
+        "id, checkout_date, checkout_time, next_checkin_date, status, turnover_price, guest_label, property_id, reservation_id";
+      const limpezas = isCleaner
+        ? supabase.from("cleaning_tasks").select(camposLimpeza)
+        : supabase
+          .from("cleaning_tasks")
+          .select(`${camposLimpeza}, properties!inner(owner_id)`)
+          .eq("properties.owner_id", user.id);
+
       const [props, tsk, res] = await Promise.all([
         isCleaner
           ? supabase.rpc("my_cleaning_properties")
-          : supabase.from("properties").select("id, name").is("archived_at", null),
-        supabase
-          .from("cleaning_tasks")
-          .select(
-            "id, checkout_date, checkout_time, next_checkin_date, status, turnover_price, guest_label, property_id, reservation_id",
-          )
+          : supabase.from("properties").select("id, name").eq("owner_id", user.id).is("archived_at", null),
+        limpezas
           .gte("checkout_date", first)
           .lte("checkout_date", last)
           .neq("status", "cancelled")
@@ -162,7 +169,8 @@ export default function Calendario() {
           ? supabase.rpc("my_cleaning_calendar", { _from: first, _to: last })
           : supabase
             .from("reservations")
-            .select("id, property_id, provider, checkin_date, checkout_date, guest_label")
+            .select("id, property_id, provider, checkin_date, checkout_date, guest_label, properties!inner(owner_id)")
+            .eq("properties.owner_id", user.id)
             .eq("status", "confirmed")
             .lte("checkin_date", last)
             .gte("checkout_date", first)

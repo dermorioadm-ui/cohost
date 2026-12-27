@@ -76,6 +76,7 @@ export default function Plano() {
         supabase
           .from("properties")
           .select("id", { count: "exact", head: true })
+          .eq("owner_id", user.id)
           .is("archived_at", null),
       ]);
 

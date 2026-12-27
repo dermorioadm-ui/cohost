@@ -227,7 +227,7 @@ export default function Imovel() {
 
     (async () => {
       const [prop, conn, inv, src, porter, agr] = await Promise.all([
-        supabase.from("properties").select("*").eq("id", id).maybeSingle(),
+        supabase.from("properties").select("*").eq("id", id).eq("owner_id", user.id).maybeSingle(),
         supabase.rpc("connected_profiles"),
         supabase
           .from("cleaner_invites")
@@ -409,11 +409,14 @@ export default function Imovel() {
       // Arquiva em vez de apagar: as reservas e limpezas já feitas continuam
       // no histórico, e o registro financeiro do mês não muda de valor por
       // causa de uma remoção. O app filtra por archived_at em toda listagem.
-      const { error } = await supabase
+      const { data: removidos, error } = await supabase
         .from("properties")
         .update({ archived_at: new Date().toISOString() })
-        .eq("id", form!.id);
+        .eq("id", form!.id)
+        .select("id");
       if (error) throw new Error(error.message);
+      // Sem permissão o banco não dá erro: só não altera nenhuma linha.
+      if (!removidos?.length) throw new Error("O imóvel não foi removido: ele não é desta conta.");
 
       // Limpeza que ainda não aconteceu não pode continuar na agenda da
       // diarista de um imóvel que saiu do ar.

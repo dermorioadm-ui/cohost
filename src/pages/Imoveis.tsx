@@ -72,6 +72,8 @@ export default function Imoveis() {
           .select(
             "id, name, neighborhood, city, turnover_price, cleaner_id, self_clean, supplies_enabled, auto_message_confirmed_at, ai_enabled",
           )
+          // Admin lê os imóveis de todos; esta tela é só dos dele.
+          .eq("owner_id", user.id)
           .is("archived_at", null)
           .order("created_at"),
         supabase.from("porter_status").select("property_id, active"),

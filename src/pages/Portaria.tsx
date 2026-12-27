@@ -89,23 +89,27 @@ export default function Portaria() {
         supabase
           .from("properties")
           .select("id, name, condo_name, condo_email, condo_notify")
+          .eq("owner_id", user.id)
           .is("archived_at", null)
           .order("name"),
         supabase
           .from("reservations")
           .select(
-            "id, property_id, checkin_date, checkout_date, guest_label, condo_notified_at, condo_notify_error",
+            "id, property_id, checkin_date, checkout_date, guest_label, condo_notified_at, condo_notify_error, properties!inner(owner_id)",
           )
+          .eq("properties.owner_id", user.id)
           .eq("status", "confirmed")
           .gte("checkin_date", since)
           .order("checkin_date")
           .limit(60),
         supabase
           .from("porter_status")
-          .select("property_id, active, last_ok_at, has_error, last_error"),
+          .select("property_id, active, last_ok_at, has_error, last_error")
+          .eq("owner_id", user.id),
         supabase
           .from("porter_registrations")
-          .select("id, property_id, person_id, status, attempts, access_from, access_until, response_body")
+          .select("id, property_id, person_id, status, attempts, access_from, access_until, response_body, properties!inner(owner_id)")
+          .eq("properties.owner_id", user.id)
           .gte("access_until", new Date().toISOString())
           .order("access_from")
           .limit(60),
