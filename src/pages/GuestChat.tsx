@@ -19,7 +19,7 @@ import {
   dataHoraCurta, horaCurta, juntarFotos, MAX_FOTOS, prazoPassou, relatoIncompleto, relogioDoServidor,
 } from "@/lib/itens";
 import { cn } from "@/lib/utils";
-import { T, IDIOMAS, idiomaInicial, salvarIdioma, type Idioma } from "@/lib/guestI18n";
+import { T, WA_ACEITE_VERSAO, IDIOMAS, idiomaInicial, salvarIdioma, type Idioma } from "@/lib/guestI18n";
 import { bandeira, paises, paisPorIso } from "@/lib/paises";
 import { cpfValido, formatarCpf, passaporteValido, soDigitos } from "@/lib/documentos";
 import { prepararImagem } from "@/lib/imagem";
@@ -120,6 +120,12 @@ export default function GuestChat() {
   /** Impressão digital do texto mostrado; o servidor recusa se ele mudou. */
   const [termoHash, setTermoHash] = useState<string | undefined>();
   const [termoVersao, setTermoVersao] = useState(0);
+  /** Aceite do WhatsApp: opcional, e só aparece quando o canal está ligado. */
+  const [waAtivo, setWaAtivo] = useState(false);
+  const [waAceite, setWaAceite] = useState(false);
+  useEffect(() => {
+    supabase.rpc("whatsapp_ativo").then(({ data }) => setWaAtivo(data === true), () => undefined);
+  }, []);
   /** "ocioso" | "enviando" | "feito" — o aviso de saída na tela de escolha. */
   const [saida, setSaida] = useState<"ocioso" | "enviando" | "feito">("ocioso");
   const [busy, setBusy] = useState(false);
@@ -172,6 +178,7 @@ export default function GuestChat() {
   function cadastrarMaisPessoas() {
     setGuests([novoHospede()]);
     setTerm(false);
+    setWaAceite(false);
     setAssinatura(null);
     setSelfie(null);
     setTermoUrl(null);
@@ -525,6 +532,7 @@ export default function GuestChat() {
         })),
         term_accepted: true,
         term_hash: termoHash,
+        whatsapp_aceite: waAtivo && waAceite ? WA_ACEITE_VERSAO : undefined,
         assinatura,
         selfie: selfie ?? undefined,
         locale: idioma,
@@ -1384,6 +1392,12 @@ export default function GuestChat() {
                     fechar isto, e o leitor de tela já sabe anunciar. E fora do
                     `<label>` de propósito — dentro dele, abrir o texto marcaria
                     a caixa de aceite, que é o oposto do que se quer aqui. */}
+                {waAtivo && (
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <Checkbox checked={waAceite} onCheckedChange={(v) => setWaAceite(Boolean(v))} className="mt-0.5" />
+                    <span className="text-xs leading-relaxed text-muted-foreground">{t.waAceite}</span>
+                  </label>
+                )}
                 {termoSemTraducao && (
                   <p className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
                     {t.termNoTranslation}

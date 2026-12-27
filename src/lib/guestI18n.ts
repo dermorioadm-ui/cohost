@@ -44,7 +44,7 @@ interface Textos {
   nights: (n: number) => string;
   term: string; termText: string; termFull: string;
   /** Contrato próprio do imóvel: sem resumo fixo, o texto integral é o que vale. */
-  termTextImovel: string; termNoTranslation: string; termChanged: string;
+  termTextImovel: string; termNoTranslation: string; termChanged: string; waAceite: string;
   signTitle: string; signHint: string; signMissing: string;
   submit: string; sending: string;
   placeholder: string; assistant: string; hello: string; helpYou: string;
@@ -132,6 +132,7 @@ export const T: Record<Idioma, Textos> = {
       "Concordo que eventual disputa corre no <b>foro da comarca do imóvel</b>.",
     termFull: "Ler o termo completo",
     termTextImovel: "Li o <b>contrato deste imóvel</b> (texto completo abaixo) e aceito todas as cláusulas.",
+    waAceite: "Quero receber mensagens sobre esta estadia no meu WhatsApp (opcional). Posso parar quando quiser respondendo PARAR.",
     termChanged: "O contrato mudou enquanto você lia. Leia de novo e assine.",
     termNoTranslation: "Este contrato ainda não tem tradução. Está em português; use o tradutor do seu aparelho se precisar.",
     signTitle: "Assine o termo",
@@ -254,6 +255,7 @@ export const T: Record<Idioma, Textos> = {
       "I agree that any dispute is heard in the <b>courts of the district where the property is</b>.",
     termFull: "Read the full statement",
     termTextImovel: "I have read the <b>contract for this property</b> (full text below) and accept all of its clauses.",
+    waAceite: "I want to receive messages about this stay on my WhatsApp (optional). I can stop anytime by replying STOP.",
     termChanged: "The contract changed while you were reading. Please read it again and sign.",
     termNoTranslation: "This contract has no translation yet. It is in Portuguese; use your device translator if needed.",
     signTitle: "Sign the statement",
@@ -376,6 +378,7 @@ export const T: Record<Idioma, Textos> = {
       "Acepto que cualquier disputa se resuelva en el <b>fuero de la comarca del inmueble</b>.",
     termFull: "Leer el término completo",
     termTextImovel: "He leído el <b>contrato de este inmueble</b> (texto completo abajo) y acepto todas sus cláusulas.",
+    waAceite: "Quiero recibir mensajes sobre esta estadía en mi WhatsApp (opcional). Puedo parar cuando quiera respondiendo PARAR.",
     termChanged: "El contrato cambió mientras lo leías. Léelo de nuevo y firma.",
     termNoTranslation: "Este contrato aún no tiene traducción. Está en portugués; use el traductor de su dispositivo si lo necesita.",
     signTitle: "Firma el término",
@@ -455,3 +458,6 @@ export function salvarIdioma(id: Idioma): void {
     /* Sem persistir, a escolha vale para esta visita. */
   }
 }
+
+/** Mude junto com o texto `waAceite`: é o que fica gravado como prova do aceite. */
+export const WA_ACEITE_VERSAO = "wa-1";

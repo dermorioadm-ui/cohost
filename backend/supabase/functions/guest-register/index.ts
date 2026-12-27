@@ -39,6 +39,8 @@ interface Body {
   term_accepted?: boolean;
   /** Impressão digital do contrato que a tela mostrou. */
   term_hash?: string;
+  /** Versão do texto de aceite do WhatsApp que o titular marcou. Ausente = não aceitou. */
+  whatsapp_aceite?: string;
   /** PNG do canvas: data:image/png;base64,... */
   assinatura?: string;
   /**
@@ -255,6 +257,8 @@ export default handler(async (req) => {
     throw new AppError("term_changed", "O contrato mudou enquanto você lia. Leia de novo antes de assinar.", 409);
   }
 
+  const aceiteWa = /^[\w.-]{1,20}$/.test(body.whatsapp_aceite ?? "") ? body.whatsapp_aceite! : null;
+
   // ---- grava ---------------------------------------------------------------
   // Casa o cadastro com a reserva do calendário quando as datas batem, para o
   // dono ver "reserva X = estas pessoas" em vez de dois registros soltos.
@@ -308,6 +312,7 @@ export default handler(async (req) => {
       term_accepted_ip: ip,
       term_user_agent: req.headers.get("user-agent"),
       locale,
+      ...(aceiteWa ? { whatsapp_aceite_em: new Date().toISOString(), whatsapp_aceite_versao: aceiteWa } : {}),
     })
     .select("id")
     .single();
@@ -626,6 +631,22 @@ export default handler(async (req) => {
       _entity: "guest_people",
       _entity_id: person.id,
     });
+  }
+
+  // Boas-vindas no WhatsApp: só para o titular, que é quem deu o aceite.
+  if (aceiteWa && env.whatsappEnabled() && primary.phone_e164) {
+    const { data: tel } = await db.rpc("telefone_canonico", { _t: primary.phone_e164 });
+    const { error: waErro } = await db.rpc("enqueue_notification", {
+      _channel: "whatsapp",
+      _template: "guest-welcome-wa",
+      _payload: { params: [primary.full_name.split(" ")[0], property.name, body.checkin_date.split("-").reverse().join("/")] },
+      _to_phone: tel,
+      _idempotency_key: `guest-welcome-wa:${registration.id}`,
+      _locale: locale,
+      _entity: "guest_registrations",
+      _entity_id: registration.id,
+    });
+    if (waErro) console.error("Boas-vindas no WhatsApp:", waErro.message);
   }
 
   return json({
