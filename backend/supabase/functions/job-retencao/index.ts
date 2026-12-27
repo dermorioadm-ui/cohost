@@ -15,12 +15,16 @@ import { admin, appToday, addDays, requireCron } from "../_shared/lib/db.ts";
  * contrato, art. 7º V), e as imagens embutidas nele fazem parte do documento.
  * O que expira é o arquivo solto, não o termo.
  *
+ * Fotos de itens quebrados relatados pelo hóspede: 30 dias depois do relato (o texto fica).
+ *
  * Roda todo dia pelo pg_cron, em lotes pequenos: o atraso de um dia não
  * importa, e um lote gigante numa madrugada é o que derruba a function.
  */
 
 const DIAS_DE_RETENCAO = 180;
 const LOTE = 100;
+/** Fotos de itens quebrados: 30 dias depois do relato (decisão do Paulo). O texto do relato fica. */
+const DIAS_FOTOS_ITENS = 30;
 
 export default handler(async (req) => {
   await requireCron(req);
@@ -73,15 +77,50 @@ export default handler(async (req) => {
     rostosApagados++;
   }
 
+  // ---- fotos de itens quebrados ---------------------------------------------
+  let fotosItensApagadas = 0;
+  const corte = new Date(Date.now() - DIAS_FOTOS_ITENS * 86400_000).toISOString();
+  const { data: relatos, error: e3 } = await db
+    .from("itens_quebrados")
+    .select("id, fotos")
+    .is("fotos_apagadas_em", null)
+    .lt("reportado_em", corte)
+    .limit(LOTE);
+
+  if (e3) throw errors.upstream(`Falha ao listar fotos de itens vencidas: ${e3.message}`);
+
+  for (const r of relatos ?? []) {
+    const caminhos = (r.fotos as string[]) ?? [];
+    if (caminhos.length > 0) {
+      const { error: eRm } = await db.storage.from("itens-quebrados").remove(caminhos);
+      if (eRm && !/not.*found/i.test(eRm.message)) {
+        console.error(`Retenção: não removi fotos do relato ${r.id}: ${eRm.message}`);
+        continue;
+      }
+    }
+    // Só esvazia a lista depois de apagar os arquivos; relato sem foto só ganha o carimbo.
+    const { error: eUp } = await db
+      .from("itens_quebrados")
+      .update({ fotos: [], fotos_apagadas_em: new Date().toISOString() })
+      .eq("id", r.id);
+    if (eUp) {
+      console.error(`Retenção: relato ${r.id} ficou sem carimbo: ${eUp.message}`);
+      continue;
+    }
+    fotosItensApagadas += caminhos.length;
+  }
+
   // A linha no log é o que prova, numa fiscalização, que a política de
   // retenção não é só um texto — ela roda e deixa rastro.
-  if (documentosApagados + rostosApagados > 0) {
+  if (documentosApagados + rostosApagados + fotosItensApagadas > 0) {
     await db.from("system_log").insert({
       origem: "job:retencao",
       acao: "expurgo_lgpd",
-      detalhe: `${documentosApagados} documento(s) e ${rostosApagados} rosto(s) apagados (${DIAS_DE_RETENCAO} dias após o checkout)`,
+      detalhe: `${documentosApagados} documento(s) e ${rostosApagados} rosto(s) apagados (${DIAS_DE_RETENCAO} dias após o checkout) e ${fotosItensApagadas} foto(s) de item quebrado (${DIAS_FOTOS_ITENS} dias após o relato)`,
     });
   }
 
-  return json({ ok: true, documentos: documentosApagados, rostos: rostosApagados });
+  return json({
+    ok: true, documentos: documentosApagados, rostos: rostosApagados, fotos_itens: fotosItensApagadas,
+  });
 });

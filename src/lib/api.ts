@@ -814,6 +814,16 @@ export interface GuestInput {
   document_photo?: string;
 }
 
+export interface EstadoItens {
+  ok: true;
+  chegada_em: string | null;
+  previsto_em: string | null;
+  limite_em: string | null;
+  base: "cheguei" | "checkin_previsto" | null;
+  agora: string;
+  itens: Array<{ id: string; item: string; reportado_em: string; fora_do_prazo: boolean }>;
+}
+
 export const guestApi = {
   register: (body: {
     property_slug: string;
@@ -858,6 +868,27 @@ export const guestApi = {
       auth: false,
       headers: { "x-guest-token": token },
     }),
+
+  /**
+   * "Cheguei" e relato de item quebrado. Todos os horários são do SERVIDOR;
+   * `agora` permite mostrar o prazo sem confiar no relógio do aparelho.
+   */
+  itens: {
+    estado: (token: string) =>
+      request<EstadoItens>("guest-itens", {
+        body: { acao: "estado" }, auth: false, headers: { "x-guest-token": token },
+      }),
+    cheguei: (token: string) =>
+      request<{ ok: true; ja_registrada: boolean; chegada_em: string; previsto_em: string; limite_em: string; base: string }>(
+        "guest-itens",
+        { body: { acao: "cheguei" }, auth: false, headers: { "x-guest-token": token } },
+      ),
+    relatar: (token: string, body: { item: string; descricao: string; fotos: string[] }) =>
+      request<{ ok: true; id: string; reportado_em: string; fora_do_prazo: boolean; prazo_limite: string; fotos: number }>(
+        "guest-itens",
+        { body: { acao: "relatar", ...body }, auth: false, headers: { "x-guest-token": token } },
+      ),
+  },
 
   /** Chat em streaming — chama onChunk a cada pedaço de texto. */
   async chat(
