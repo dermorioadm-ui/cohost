@@ -67,9 +67,45 @@ async function syncSource(
     return { imported: 0, cancelled: 0 };
   }
 
-  const events = parseIcal(body)
+  const parsed = parseIcal(body);
+  const events = parsed
     .filter((e) => !isBlock(e))
     .filter((e) => e.end >= windowStart && e.start <= windowEnd);
+
+  // Bloqueios manuais (ex.: "Airbnb (Not available)") viram datas fechadas nos OUTROS canais.
+  // Ficam em ical_blocks (não são reserva: sem limpeza, e-mail ou portaria). Cortados na janela de sync.
+  try {
+    const blocks = parsed
+      .filter((e) => isBlock(e))
+      .filter((e) => e.end >= windowStart && e.start <= windowEnd);
+    const seenBlocks = new Set<string>();
+    if (blocks.length > 0) {
+      const brows = blocks.map((e) => {
+        seenBlocks.add(e.uid);
+        return {
+          property_id: source.property_id,
+          source_id: source.id,
+          external_uid: e.uid,
+          start_date: e.start,
+          end_date: e.end > windowEnd ? windowEnd : e.end,
+          last_seen_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+      });
+      const { error: berr } = await db
+        .from("ical_blocks")
+        .upsert(brows, { onConflict: "source_id,external_uid" });
+      if (berr) console.error("Falha ao gravar bloqueios:", berr.message);
+    }
+    const { data: oldBlocks } = await db
+      .from("ical_blocks")
+      .select("id, external_uid")
+      .eq("source_id", source.id);
+    const gone = (oldBlocks ?? []).filter((b) => !seenBlocks.has(b.external_uid)).map((b) => b.id);
+    if (gone.length > 0) await db.from("ical_blocks").delete().in("id", gone);
+  } catch (e) {
+    console.error("Bloqueios:", e instanceof Error ? e.message : e);
+  }
 
   const seenUids = new Set(events.map((e) => e.uid));
   let imported = 0;
