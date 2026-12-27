@@ -9,11 +9,15 @@ import { Assinatura } from "@/components/Assinatura";
 import { CapturaFacial } from "@/components/CapturaFacial";
 import {
   AlertCircle, ArrowLeft, CalendarDays, Camera, Check, CheckCircle2,
-  ChevronRight, Download, Loader2, LogOut, MessageCircle, Plus, Send, Trash2,
+  ChevronRight, DoorOpen, Download, Loader2, LogOut, MessageCircle, PackageX, Plus, Send, Trash2,
   UserPlus,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { guestApi, guestSession, supabase, type GuestInput } from "@/lib/api";
+import { ApiError, guestApi, guestSession, supabase, type EstadoItens, type GuestInput } from "@/lib/api";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  dataHoraCurta, horaCurta, juntarFotos, MAX_FOTOS, prazoPassou, relatoIncompleto, relogioDoServidor,
+} from "@/lib/itens";
 import { cn } from "@/lib/utils";
 import { T, IDIOMAS, idiomaInicial, salvarIdioma, type Idioma } from "@/lib/guestI18n";
 import { bandeira, paises, paisPorIso } from "@/lib/paises";
@@ -38,7 +42,7 @@ import {
  * primeiro botão mostrando que o cadastro já foi feito.
  */
 
-type Mode = "choice" | "register" | "sucesso" | "chat";
+type Mode = "choice" | "register" | "sucesso" | "chat" | "item";
 type Msg = { role: "user" | "assistant"; content: string };
 
 
@@ -117,6 +121,15 @@ export default function GuestChat() {
   const [saida, setSaida] = useState<"ocioso" | "enviando" | "feito">("ocioso");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Itens quebrados: prazo, "Cheguei" e relato. Horários são do servidor. */
+  const [estadoItens, setEstadoItens] = useState<EstadoItens | null>(null);
+  const [relogio, setRelogio] = useState<(() => number) | null>(null);
+  const [chegada, setChegada] = useState<"ocioso" | "enviando">("ocioso");
+  const [itemForm, setItemForm] = useState({ item: "", descricao: "" });
+  const [fotosItem, setFotosItem] = useState<Array<{ dataUrl: string; nome: string }>>([]);
+  const [fotoLendo, setFotoLendo] = useState(false);
+  const [itemEnvio, setItemEnvio] = useState<"ocioso" | "enviando" | "ok" | "ok_tarde">("ocioso");
+  const [itemAviso, setItemAviso] = useState("");
 
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -179,6 +192,94 @@ export default function GuestChat() {
     }
   }
 
+  const localeHora = idioma === "pt" ? "pt-BR" : idioma === "es" ? "es-ES" : "en-GB";
+
+  /** Estado do prazo no servidor. Falha em silêncio: os botões continuam valendo. */
+  async function carregarItens() {
+    if (!token) return;
+    try {
+      const e = await guestApi.itens.estado(token);
+      setEstadoItens(e);
+      const recebido = Date.now();
+      setRelogio(() => relogioDoServidor(e.agora, recebido));
+    } catch {
+      /* sem o estado a tela só não mostra o horário */
+    }
+  }
+
+  useEffect(() => {
+    if (token && (mode === "choice" || mode === "item")) void carregarItens();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, mode]);
+
+  /** "Cheguei": vale o primeiro toque (o servidor não deixa empurrar o prazo). */
+  async function avisarChegada() {
+    if (!token || chegada !== "ocioso") return;
+    setChegada("enviando");
+    setError("");
+    try {
+      await guestApi.itens.cheguei(token);
+      await carregarItens();
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 400 ? t.arriveEarly : t.arriveError);
+    } finally {
+      setChegada("ocioso");
+    }
+  }
+
+  function abrirItem() {
+    setError("");
+    setItemAviso("");
+    setItemEnvio("ocioso");
+    setMode("item");
+  }
+
+  async function juntarFotosDoItem(arquivos: FileList | null) {
+    if (!arquivos || arquivos.length === 0) return;
+    setFotoLendo(true);
+    setItemAviso("");
+    setError("");
+    try {
+      const lidas: Array<{ dataUrl: string; nome: string }> = [];
+      for (const f of Array.from(arquivos).slice(0, MAX_FOTOS)) {
+        const { dataUrl } = await prepararImagem(f);
+        lidas.push({ dataUrl, nome: f.name });
+      }
+      const { lista, sobrou } = juntarFotos(fotosItem, lidas);
+      setFotosItem(lista);
+      if (sobrou > 0 || arquivos.length > lidas.length) {
+        setItemAviso(t.itemPhotosMax(sobrou + Math.max(0, arquivos.length - lidas.length)));
+      }
+    } catch {
+      setError(t.itemPhotoError);
+    } finally {
+      setFotoLendo(false);
+    }
+  }
+
+  async function enviarItem() {
+    if (!token || itemEnvio === "enviando") return;
+    const falta = relatoIncompleto(itemForm.item, itemForm.descricao);
+    if (falta) return setError(falta === "item" ? t.itemMissingItem : t.itemMissingDesc);
+    setError("");
+    setItemEnvio("enviando");
+    try {
+      const r = await guestApi.itens.relatar(token, {
+        item: itemForm.item.trim(),
+        descricao: itemForm.descricao.trim(),
+        fotos: fotosItem.map((f) => f.dataUrl),
+      });
+      setItemForm({ item: "", descricao: "" });
+      setFotosItem([]);
+      setItemAviso("");
+      setItemEnvio(r.fora_do_prazo ? "ok_tarde" : "ok");
+      void carregarItens();
+    } catch (e) {
+      setItemEnvio("ocioso");
+      setError(e instanceof ApiError && (e.status === 429 || e.status === 400) ? e.message : t.itemError);
+    }
+  }
+
   function abrirChat() {
     setMode("chat");
     setMessages((m) =>
@@ -228,6 +329,9 @@ export default function GuestChat() {
       vivo = false;
     };
   }, [idioma, slug]);
+
+  /** O texto que ele vai assinar traz a cláusula de itens quebrados (termo 4.0 ativo)? Então o resumo também. */
+  const temClausulaItens = /ITENS QUEBRADOS|BROKEN OR DEFECTIVE|ARTÍCULOS ROTOS/.test(termoCompleto);
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -559,6 +663,65 @@ export default function GuestChat() {
               </button>
             ))}
 
+            {/* Chegada e itens quebrados — só para quem já se cadastrou. O prazo de
+                2 horas é calculado e guardado pelo servidor; aqui só se mostra. */}
+            {jaCadastrou && (
+              <>
+                {estadoItens?.chegada_em ? (
+                  <div className="glass-card w-full rounded-[30px] border border-success/30 p-5">
+                    <div className="flex items-center gap-4">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-success/15">
+                        <CheckCircle2 className="h-5 w-5 text-success" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold leading-tight">
+                          {t.arriveDone(horaCurta(estadoItens.chegada_em, localeHora))}
+                        </p>
+                        {estadoItens.limite_em && (
+                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                            {t.arriveDeadline(horaCurta(estadoItens.limite_em, localeHora))}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    onClick={avisarChegada}
+                    disabled={chegada !== "ocioso"}
+                    className="glass-card w-full rounded-[30px] p-5 text-left"
+                  >
+                    <div className="flex items-center gap-4">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                        {chegada === "enviando" ? (
+                          <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
+                        ) : (
+                          <DoorOpen className="h-5 w-5 text-primary" aria-hidden />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold leading-tight">{t.arriveBtn}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t.arriveHint}</p>
+                      </div>
+                    </div>
+                  </button>
+                )}
+
+                <button onClick={abrirItem} className="glass-card w-full rounded-[30px] p-5 text-left">
+                  <div className="flex items-center gap-4">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <PackageX className="h-5 w-5 text-primary" aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold leading-tight">{t.itemBtn}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t.itemHint}</p>
+                    </div>
+                    <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                  </div>
+                </button>
+              </>
+            )}
+
             {/* Só para quem se cadastrou: sem cadastro não há estadia para
                 encerrar. Aparece durante a estadia inteira, porque saída
                 antecipada é exatamente o caso em que o aviso mais vale. */}
@@ -606,6 +769,150 @@ export default function GuestChat() {
               </p>
             )}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ------------------------------------------------------------- item quebrado
+  if (mode === "item") {
+    const passou = Boolean(relogio) && prazoPassou(estadoItens?.limite_em, relogio!());
+    const enviado = itemEnvio === "ok" || itemEnvio === "ok_tarde";
+
+    return (
+      <div className="mesh-gradient min-h-screen">
+        <div className="mesh-blob-3 animate-blob" aria-hidden />
+        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-black/85 px-4 py-3 backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => setMode("choice")}
+            aria-label={t.back}
+            className="-ml-2 rounded-full p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <p className="truncate text-sm font-semibold">{t.itemTitle}</p>
+        </header>
+
+        <div className="mx-auto w-full max-w-sm space-y-4 px-4 pb-12 pt-5">
+          <p className="text-xs leading-relaxed text-muted-foreground">{t.itemRule}</p>
+
+          {passou && !enviado && (
+            <p role="status" className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs leading-relaxed text-warning">
+              {t.itemLateWarning}
+            </p>
+          )}
+
+          {enviado && (
+            <div role="status" className="space-y-3 rounded-2xl border border-success/30 bg-success/10 p-4">
+              <p className="flex items-start gap-2 text-sm">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
+                <span>{itemEnvio === "ok_tarde" ? t.itemOkLate : t.itemOk}</span>
+              </p>
+              <Button className="min-h-[44px] w-full" variant="outline" onClick={() => setItemEnvio("ocioso")}>
+                {t.itemAnother}
+              </Button>
+            </div>
+          )}
+
+          {!enviado && (
+            <div className="glass-card space-y-4 rounded-[30px] p-5">
+              <div className="space-y-1.5">
+                <Label htmlFor="item-nome">{t.itemLabel}</Label>
+                <Input
+                  id="item-nome"
+                  value={itemForm.item}
+                  maxLength={120}
+                  placeholder={t.itemPh}
+                  onChange={(e) => setItemForm((f) => ({ ...f, item: e.target.value }))}
+                  className="h-12"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="item-desc">{t.itemDescLabel}</Label>
+                <Textarea
+                  id="item-desc"
+                  value={itemForm.descricao}
+                  maxLength={2000}
+                  rows={4}
+                  placeholder={t.itemDescPh}
+                  onChange={(e) => setItemForm((f) => ({ ...f, descricao: e.target.value }))}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>{t.itemPhotos}</Label>
+                {fotosItem.length > 0 && (
+                  <ul className="grid grid-cols-3 gap-2">
+                    {fotosItem.map((f, i) => (
+                      <li key={i} className="relative aspect-square overflow-hidden rounded-xl border border-border">
+                        <img src={f.dataUrl} alt={f.nome} className="h-full w-full object-cover" />
+                        <button
+                          type="button"
+                          aria-label={t.itemRemovePhoto}
+                          onClick={() => setFotosItem((l) => l.filter((_, j) => j !== i))}
+                          className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-black/70 text-white"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {fotosItem.length < MAX_FOTOS && (
+                  <label className="flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong text-sm font-medium text-primary">
+                    {fotoLendo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+                    {t.itemAddPhoto}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="sr-only"
+                      disabled={fotoLendo}
+                      onChange={(e) => {
+                        void juntarFotosDoItem(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                )}
+                {itemAviso && <p className="text-xs text-warning">{itemAviso}</p>}
+              </div>
+
+              {error && (
+                <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+
+              <Button
+                className="min-h-[48px] w-full"
+                disabled={itemEnvio === "enviando" || fotoLendo}
+                onClick={enviarItem}
+              >
+                {itemEnvio === "enviando" ? (
+                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t.itemSending}</>
+                ) : (
+                  t.itemSend
+                )}
+              </Button>
+            </div>
+          )}
+
+          {estadoItens && estadoItens.itens.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.itemSent}</h2>
+              {estadoItens.itens.map((i) => (
+                <div key={i.id} className="glass-card flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm">
+                  <span className="min-w-0 truncate">{i.item}</span>
+                  <span className={cn("shrink-0 text-[11px]", i.fora_do_prazo ? "text-warning" : "text-success")}>
+                    {dataHoraCurta(i.reportado_em, localeHora)} · {i.fora_do_prazo ? t.itemLateTag : t.itemOnTime}
+                  </span>
+                </div>
+              ))}
+            </section>
+          )}
         </div>
       </div>
     );
@@ -1050,7 +1357,10 @@ export default function GuestChat() {
                   <span
                     className="text-xs leading-relaxed text-muted-foreground"
                     dangerouslySetInnerHTML={{
-                      __html: termoOrigem === "imovel" ? t.termTextImovel : t.termText,
+                      __html:
+                        termoOrigem === "imovel"
+                          ? t.termTextImovel
+                          : t.termText + (temClausulaItens ? t.termItens : ""),
                     }}
                   />
                 </label>

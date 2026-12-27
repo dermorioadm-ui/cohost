@@ -182,6 +182,26 @@ ${rows([
     };
   },
 
+  /** Dono: o hóspede relatou um item quebrado (pelo link da estadia). */
+  "item-quebrado": (p) => {
+    const fora = p.fora_do_prazo === true || p.fora_do_prazo === "true";
+    const base = p.prazo_base === "cheguei" ? "do toque em \"Cheguei\"" : "do check-in previsto";
+    const body = `<p>${esc(p.guest_name)} relatou um item quebrado em <strong>${esc(p.property_name)}</strong>.</p>
+${rows([
+      ["Item", s(p.item)],
+      ["O que aconteceu", s(p.descricao)],
+      ["Fotos", Number(p.fotos ?? 0) > 0 ? `${Number(p.fotos)} anexada(s) no painel` : "Sem fotos"],
+      ["Relatado em", s(p.reportado_em)],
+      ["Prazo (2h)", `${fora ? "FORA DO PRAZO" : "No prazo"} — limite ${s(p.prazo_limite)}, contado ${base}`],
+    ])}
+<p>${fora ? "O relato chegou depois das 2 horas e foi aceito, marcado como \"fora do prazo\". " : ""}As fotos e o histórico da estadia estão no seu painel${p.app_url ? `: ${esc(p.app_url)}` : ""}.</p>`;
+    return {
+      subject: `${fora ? "[Fora do prazo] " : ""}Item quebrado — ${s(p.property_name)}`,
+      html: layout("Item quebrado relatado", body),
+      text: `${s(p.guest_name)} relatou item quebrado em ${s(p.property_name)}: ${s(p.item)} — ${s(p.descricao)}. Relatado em ${s(p.reportado_em)} (${fora ? "fora do prazo" : "no prazo"}).`,
+    };
+  },
+
   /** Dono: limpeza concluída. */
   "cleaning-completed": (p) => {
     const body = `<p>A limpeza de <strong>${esc(p.property_name)}</strong> foi concluída.</p>
