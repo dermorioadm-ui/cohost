@@ -6,6 +6,7 @@ import { supabase } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { PROVIDER_STYLE, guestLabelOf, styleOf, type Provider } from "@/lib/channels";
 import { cn } from "@/lib/utils";
+import { ReservaDetalhe } from "@/components/ReservaDetalhe";
 
 /**
  * Calendário mensal.
@@ -119,6 +120,8 @@ export default function Calendario() {
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
+  /** Reserva aberta com hóspede e contrato (só o dono). */
+  const [aberta, setAberta] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>("all");
 
   const year = cursor.getFullYear();
@@ -315,6 +318,7 @@ export default function Calendario() {
 
   const step = (delta: number) => {
     setSelected(null);
+    setAberta(null);
     setCursor(new Date(year, month + delta, 1));
   };
 
@@ -581,6 +585,20 @@ export default function Calendario() {
                           : "Hospedado"}
                     </span>
                   </div>
+
+                  {!isCleaner && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setAberta(aberta === r.id ? null : r.id)}
+                        aria-expanded={aberta === r.id}
+                        className="mt-3 min-h-[40px] text-sm font-medium text-primary hover:underline"
+                      >
+                        {aberta === r.id ? "Ocultar hóspede e contrato" : "Ver hóspede e contrato"}
+                      </button>
+                      {aberta === r.id && <ReservaDetalhe reservationId={r.id} />}
+                    </>
+                  )}
                 </article>
               ))}
 
