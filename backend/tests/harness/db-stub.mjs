@@ -37,15 +37,23 @@ export function admin() {
       return { data: JSON.parse(r.out), error: null };
     },
     from(tabela) {
-      const q = { cols: "*", where: [], order: null, lim: null, ins: null };
+      const q = { cols: "*", where: [], order: null, lim: null, ins: null, upd: null, nulls: [], lts: [] };
       const run = async () => {
+        if (q.upd) {
+          const w = q.where.map(([c, v]) => `${c} = ${lit(v)}`).join(" and ");
+          const r = psql(`update public.${tabela} set ${Object.entries(q.upd).map(([k, v]) => `${k} = ${lit(v)}`).join(", ")} where ${w}`);
+          return r.error ? { data: null, error: r.error } : { data: null, error: null };
+        }
         if (q.ins) {
           const ks = Object.keys(q.ins);
           const r = psql(`insert into public.${tabela} (${ks.join(",")}) values (${ks.map((k) => lit(q.ins[k])).join(",")}) returning to_jsonb(${tabela}.*)`);
           if (r.error) return { data: null, error: r.error };
           return { data: [JSON.parse(r.out.split("\n")[0])], error: null };
         }
-        const w = q.where.length ? " where " + q.where.map(([c, v]) => `${c} = ${lit(v)}`).join(" and ") : "";
+        const conds = [...q.where.map(([c, v]) => `${c} = ${lit(v)}`), ...q.nulls.map((c) => `${c} is null`), ...(q.nnulls ?? []).map((c) => `${c} is not null`), ...q.lts.map(([c, v]) => c.includes(".")
+          ? `registration_id in (select id from public.${c.split(".")[0]} where ${c.split(".")[1]} < ${lit(v)})` // embed !inner simulado (so o caso do job-retencao)
+          : `${c} < ${lit(v)}`)];
+        const w = conds.length ? " where " + conds.join(" and ") : "";
         const o = q.order ? ` order by ${q.order[0]} ${q.order[1] ? "asc" : "desc"}` : "";
         const l = q.lim ? ` limit ${q.lim}` : "";
         const r = psql(`select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from (select ${q.cols} from public.${tabela}${w}${o}${l}) t`);
@@ -53,8 +61,12 @@ export function admin() {
         return { data: JSON.parse(r.out), error: null };
       };
       const b = {
-        select(c) { q.cols = c; return b; },
+        select(c) { q.cols = c.replace(/,?\s*[a-z_]+!inner\([^)]*\)/g, ""); return b; },
         insert(row) { q.ins = row; return b; },
+        update(row) { q.upd = row; return b; },
+        not(c, op, v) { if (op === "is" && v === null) q.nnulls = [...(q.nnulls ?? []), c]; return b; },
+        is(c, v) { if (v === null) q.nulls.push(c); return b; },
+        lt(c, v) { q.lts.push([c, v]); return b; },
         async single() { const r = await run(); return { data: r.data?.[0] ?? null, error: r.error ?? (r.data?.[0] ? null : { message: "sem linha" }) }; },
         eq(c, v) { q.where.push([c, v]); return b; },
         order(c, { ascending = true } = {}) { q.order = [c, ascending]; return b; },

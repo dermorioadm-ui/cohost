@@ -38,6 +38,7 @@ export interface ItemRelatado {
   item: string;
   descricao: string;
   fotos: string[];
+  fotos_apagadas_em: string | null;
   reportado_em: string;
   chegada_em: string | null;
   previsto_em: string;
@@ -96,7 +97,7 @@ export function ReservaDetalhe({ reservationId }: { reservationId: string }) {
         const { data: it } = await supabase
           .from("itens_quebrados")
           .select(
-            "id, registration_id, item, descricao, fotos, reportado_em, chegada_em, previsto_em, prazo_base, prazo_limite, fora_do_prazo, status",
+            "id, registration_id, item, descricao, fotos, fotos_apagadas_em, reportado_em, chegada_em, previsto_em, prazo_base, prazo_limite, fora_do_prazo, status",
           )
           .in("registration_id", regs.map((r) => r.id))
           .order("reportado_em", { ascending: false });
@@ -239,6 +240,11 @@ export function ItensDaEstadia({
           <p className="text-xs text-muted-foreground">
             Relatado em {dataHora(i.reportado_em)} · 2h {baseDoPrazo(i)}, até {dataHora(i.prazo_limite)}
           </p>
+          {i.fotos_apagadas_em && (
+            <p className="text-xs text-muted-foreground">
+              Fotos apagadas em {dataHora(i.fotos_apagadas_em)} (guardamos por 30 dias).
+            </p>
+          )}
           {i.fotos.length > 0 && (
             <ul className="grid grid-cols-3 gap-2">
               {i.fotos.map((f) => (

@@ -87,7 +87,7 @@ describe("ReservaDetalhe", () => {
 
   const reg = { id: "g1", term_accepted_at: "2026-08-01T12:00:00Z", chegada_confirmada_em: "2026-08-01T18:00:00Z", guest_people: [] };
   const item = (o: Record<string, unknown> = {}) => ({
-    id: "i1", registration_id: "g1", item: "Cadeira da sala", descricao: "Perna quebrada", fotos: ["p/i1/1.jpg"],
+    id: "i1", registration_id: "g1", item: "Cadeira da sala", descricao: "Perna quebrada", fotos: ["p/i1/1.jpg"], fotos_apagadas_em: null,
     reportado_em: "2026-08-01T19:00:00Z", chegada_em: "2026-08-01T18:00:00Z", previsto_em: "2026-08-01T17:00:00Z",
     prazo_base: "cheguei", prazo_limite: "2026-08-01T20:00:00Z", fora_do_prazo: false, status: "novo", ...o,
   });
@@ -123,6 +123,15 @@ describe("ReservaDetalhe", () => {
     expect(state.rpc).toHaveBeenCalledWith("item_quebrado_status", { _id: "i1", _status: "visto" });
     expect(host.textContent).toContain("Visto");
     expect(host.textContent).not.toContain("Marcar como visto");
+  });
+
+  it("depois dos 30 dias diz que as fotos foram apagadas e mantém o texto", async () => {
+    state.regs = [reg]; state.itens = [item({ fotos: [], fotos_apagadas_em: "2026-09-01T00:00:00Z" })];
+    act(() => root.render(<ReservaDetalhe reservationId="r1" />));
+    await flush(); await flush();
+    expect(host.textContent).toContain("Fotos apagadas em");
+    expect(host.textContent).toContain("Perna quebrada");
+    expect(host.querySelector("img")).toBeNull();
   });
 
   it("estadia sem relatos não mostra bloco de itens", async () => {

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS public.itens_quebrados (
   prazo_base      text NOT NULL CHECK (prazo_base IN ('cheguei', 'checkin_previsto')),
   prazo_limite    timestamptz NOT NULL,                -- base + 2h, congelado
   fora_do_prazo   boolean NOT NULL,
+  fotos_apagadas_em timestamptz,                       -- retenção: fotos somem 30 dias após o relato; o texto fica
   status          text NOT NULL DEFAULT 'novo' CHECK (status IN ('novo', 'visto', 'resolvido')),
   status_em       timestamptz,
   ip              inet,
@@ -68,6 +69,16 @@ GRANT ALL ON public.itens_quebrados TO service_role;
 CREATE OR REPLACE FUNCTION public.tg_itens_quebrados_imutavel()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  -- Única exceção sobre as fotos: a retenção (30 dias) esvazia a lista e carimba a data.
+  IF OLD.fotos <> '[]'::jsonb AND NEW.fotos = '[]'::jsonb AND NEW.fotos_apagadas_em IS NOT NULL
+     AND OLD.fotos_apagadas_em IS NULL
+     AND (NEW.id, NEW.property_id, NEW.registration_id, NEW.item, NEW.descricao, NEW.reportado_em,
+          NEW.prazo_limite, NEW.fora_do_prazo, NEW.chegada_em, NEW.previsto_em, NEW.prazo_base)
+         IS NOT DISTINCT FROM
+         (OLD.id, OLD.property_id, OLD.registration_id, OLD.item, OLD.descricao, OLD.reportado_em,
+          OLD.prazo_limite, OLD.fora_do_prazo, OLD.chegada_em, OLD.previsto_em, OLD.prazo_base) THEN
+    RETURN NEW;
+  END IF;
   IF (NEW.id, NEW.property_id, NEW.registration_id, NEW.guest_name, NEW.item, NEW.descricao,
       NEW.fotos, NEW.reportado_em, NEW.chegada_em, NEW.previsto_em, NEW.prazo_base,
       NEW.prazo_limite, NEW.fora_do_prazo, NEW.ip)
