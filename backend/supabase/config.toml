@@ -71,6 +71,10 @@ verify_jwt = false
 [functions.guest-itens]
 verify_jwt = false
 
+# Agente de suporte: token por chamado (x-suporte-token), conferido na própria função.
+[functions.suporte-agente]
+verify_jwt = false
+
 # "Esqueci minha senha": quem chama não está logado, por definição. Autoriza
 # devolvendo sempre a mesma resposta e limitando por destinatário.
 [functions.password-reset]
