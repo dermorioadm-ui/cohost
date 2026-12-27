@@ -1,6 +1,7 @@
 import { handler, json } from "../_shared/lib/http.ts";
 import { admin, addDays, appToday, requireCron } from "../_shared/lib/db.ts";
 import { isBlock, parseIcal } from "../_shared/lib/ical.ts";
+import { podeCancelarSozinha } from "../_shared/lib/reservas.ts";
 
 /**
  * Sincroniza os calendários de todos os imóveis ativos.
@@ -142,13 +143,18 @@ async function syncSource(
   // Só marcamos as desta fonte, para o feed do Booking não cancelar o do Airbnb.
   const { data: existing } = await db
     .from("reservations")
-    .select("id, external_uid")
+    .select("id, external_uid, checkin_date")
     .eq("property_id", source.property_id)
     .eq("source_id", source.id)
     .eq("status", "confirmed")
     .gte("checkout_date", windowStart);
 
-  const vanished = (existing ?? []).filter((r) => !seenUids.has(r.external_uid));
+  // Só cancela se o check-in ainda é futuro: o feed some com reservas já
+  // vividas (lookback curto), e isso não é cancelamento. Ver reservas.ts.
+  const hoje = appToday();
+  const vanished = (existing ?? []).filter(
+    (r) => !seenUids.has(r.external_uid) && podeCancelarSozinha(r.checkin_date, hoje),
+  );
 
   if (vanished.length > 0) {
     await db
